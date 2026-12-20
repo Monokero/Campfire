@@ -30,13 +30,13 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn start(muted: bool) -> Option<Self> {
+    pub fn start(muted: bool, demo: bool) -> Option<Self> {
         let (ready, started) = mpsc::channel();
         let (finished, stopped) = mpsc::channel();
         thread::Builder::new()
             .name("campfire-tray".into())
             .spawn(move || {
-                if let Err(err) = run(ready, muted) {
+                if let Err(err) = run(ready, muted, demo) {
                     eprintln!("Notification area: {err}");
                 }
                 let _ = finished.send(());
@@ -104,15 +104,39 @@ fn labels(muted: bool) -> (&'static str, &'static str) {
     }
 }
 
-fn run(ready: Sender<u32>, mut muted: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let show = MenuItem::new("打开篝火", true, None);
+fn run(ready: Sender<u32>, mut muted: bool, demo: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let title = if demo {
+        "清单演示 · 独立档案"
+    } else {
+        "打开篝火"
+    };
+    let tooltip = |muted| {
+        if demo {
+            "篝火 · 清单演示（独立档案）"
+        } else {
+            labels(muted).1
+        }
+    };
+    let show = MenuItem::new(title, !demo, None);
     let toggle = MenuItem::new(labels(muted).0, true, None);
-    let exit = MenuItem::new("完全退出篝火", true, None);
-    let menu = Menu::with_items(&[&show, &toggle, &PredefinedMenuItem::separator(), &exit])?;
+    let exit = MenuItem::new(
+        if demo {
+            "结束清单演示"
+        } else {
+            "完全退出篝火"
+        },
+        true,
+        None,
+    );
+    let menu = if demo {
+        Menu::with_items(&[&show, &PredefinedMenuItem::separator(), &exit])?
+    } else {
+        Menu::with_items(&[&show, &toggle, &PredefinedMenuItem::separator(), &exit])?
+    };
     let tray = TrayIconBuilder::new()
-        .with_tooltip(labels(muted).1)
+        .with_tooltip(tooltip(muted))
         .with_icon(Icon::from_resource(ICON_ID, Some((32, 32)))?)
-        .with_menu_on_left_click(false)
+        .with_menu_on_left_click(demo)
         .with_menu_on_right_click(true)
         .with_menu(Box::new(menu))
         .build()?;
@@ -130,12 +154,12 @@ fn run(ready: Sender<u32>, mut muted: bool) -> Result<(), Box<dyn std::error::Er
             show.set_text(if available {
                 "打开篝火 · 新版已下载"
             } else {
-                "打开篝火"
+                title
             });
             tray.set_tooltip(Some(if available {
                 "篝火 · 新版已下载，打开后可更新"
             } else {
-                labels(muted).1
+                tooltip(muted)
             }))?;
             continue;
         }
@@ -144,21 +168,23 @@ fn run(ready: Sender<u32>, mut muted: bool) -> Result<(), Box<dyn std::error::Er
             DispatchMessageW(&msg);
         }
         for event in TrayIconEvent::receiver().try_iter() {
-            if matches!(
-                event,
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
-                }
-            ) {
+            if !demo
+                && matches!(
+                    event,
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    }
+                )
+            {
                 let _ = open(&mut launched);
             }
         }
         for event in MenuEvent::receiver().try_iter() {
-            if event.id() == show.id() {
+            if !demo && event.id() == show.id() {
                 let _ = open(&mut launched);
-            } else if event.id() == toggle.id() {
+            } else if !demo && event.id() == toggle.id() {
                 let _ = invoke(if muted { Action::Unmute } else { Action::Mute });
             } else if event.id() == exit.id() && invoke(Action::Stop).is_ok() {
                 desktop::close_all();

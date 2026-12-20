@@ -3,6 +3,8 @@ use crate::engine::{Adapter, Engine, Signal};
 use crate::poe2::{Poe2, log::Decoder};
 use campfire_protocol::{Action::*, Snapshot};
 
+mod checklist;
+
 fn game() -> Engine<Poe2> {
     Engine::new(Poe2)
 }
@@ -43,6 +45,8 @@ fn unique_areas_and_independent_bonuses() {
         for r in &a.rewards {
             assert!(
                 keys.insert(&r.key)
+                    && !r.check.is_empty()
+                    && r.linked.iter().all(|k| j.item(k).is_some())
                     && !r.ask.is_empty()
                     && !r.hint.is_empty()
                     && !r.answer.is_empty()

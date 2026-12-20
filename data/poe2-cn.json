@@ -36,6 +36,7 @@
       "rewards": [
         {
           "key": "wolf",
+          "check": "使用冬狼之首",
           "type": "永久",
           "title": "冬狼之首",
           "value": "冰霜抗性 +10%",
@@ -102,6 +103,7 @@
       "rewards": [
         {
           "key": "hood",
+          "check": "回营地唤醒兜帽密师",
           "type": "功能",
           "title": "唤醒兜帽密师",
           "value": "鉴定与天赋重置服务",
@@ -146,6 +148,7 @@
       "rewards": [
         {
           "key": "crow",
+          "check": "使用巨鸦的专精之书",
           "type": "永久",
           "title": "悬铃巨鸦",
           "value": "武器组天赋点 +2",
@@ -168,6 +171,7 @@
       "rewards": [
         {
           "key": "mist",
+          "check": "使用宝石盛放徽记",
           "type": "永久",
           "title": "迷雾之王",
           "value": "精魂上限 +30",
@@ -190,6 +194,7 @@
       "rewards": [
         {
           "key": "lute",
+          "check": "交鲁特琴并使用专精之书",
           "type": "永久",
           "title": "丢失的鲁特琴",
           "value": "武器组天赋点 +2",
@@ -212,6 +217,7 @@
       "rewards": [
         {
           "key": "forge",
+          "check": "交工具解锁分解工作台",
           "type": "功能",
           "title": "寻找熔炉",
           "value": "解锁分解工作台",
@@ -245,6 +251,7 @@
       "rewards": [
         {
           "key": "candle",
+          "check": "使用烛火精华",
           "type": "永久",
           "title": "烛火精华",
           "value": "生命上限 +20",
@@ -377,6 +384,7 @@
       "rewards": [
         {
           "key": "risu",
+          "check": "救出里苏并回商队确认",
           "type": "功能",
           "title": "营救里苏",
           "value": "商队解锁里苏",
@@ -399,6 +407,7 @@
       "rewards": [
         {
           "key": "coin",
+          "check": "拾取贝尔巴拉硬币",
           "type": "前置",
           "title": "大权在握",
           "value": "贝尔巴拉硬币",
@@ -450,6 +459,7 @@
       "rewards": [
         {
           "key": "ascend",
+          "check": "在祭坛完成首次升华",
           "type": "升华",
           "title": "首次升华",
           "value": "首次可获 2 点升华点数",
@@ -472,6 +482,7 @@
       "rewards": [
         {
           "key": "queen",
+          "check": "使用女王的专精之书",
           "type": "永久",
           "title": "狂蟒女王卡芭菈",
           "value": "武器组天赋点 +2",
@@ -482,6 +493,7 @@
         },
         {
           "key": "kabala",
+          "check": "拾取卡芭菈部族遗物",
           "type": "前置",
           "title": "卡芭菈部族遗物",
           "value": "远古誓言 · 部件之一",
@@ -537,6 +549,7 @@
       "rewards": [
         {
           "key": "sun",
+          "check": "拾取烈日部族遗物",
           "type": "前置",
           "title": "烈日部族遗物",
           "value": "远古誓言 · 部件之二",
@@ -570,6 +583,7 @@
       "rewards": [
         {
           "key": "well",
+          "check": "用灵魂之井解锁揭示",
           "type": "功能",
           "title": "使用灵魂之井",
           "value": "解锁揭示渎灵词缀",
@@ -592,6 +606,8 @@
       "rewards": [
         {
           "key": "vows",
+          "check": "远古誓言·遗物已勾",
+          "linked": ["kabala", "sun"],
           "type": "永久",
           "title": "远古誓言",
           "value": "咒符栏 +1，另选一项加成",
@@ -626,6 +642,7 @@
       "rewards": [
         {
           "key": "letter",
+          "check": "交书信并使用专精之书",
           "type": "永久",
           "title": "传统的重负",
           "value": "武器组天赋点 +2",
@@ -659,6 +676,7 @@
       "rewards": [
         {
           "key": "sisters",
+          "check": "触碰格鲁坎的姐妹",
           "type": "永久",
           "title": "格鲁坎的姐妹",
           "value": "闪电抗性 +10%",

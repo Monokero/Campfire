@@ -1,5 +1,7 @@
 //! Local campaign checklist. A visit is evidence of a route, never of a missing reward.
+mod checklist;
 use campfire_protocol::Campaign;
+pub use checklist::{ChecklistToken, MapChecklist};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -22,6 +24,9 @@ struct Area {
 #[derive(Deserialize)]
 struct Item {
     key: String,
+    check: String,
+    #[serde(default)]
+    linked: Vec<String>,
     title: String,
     value: String,
     ask: String,
@@ -51,6 +56,7 @@ pub struct Journal {
     visits: Vec<(usize, u64)>,
     manual: Vec<(String, u64)>,
     asked: HashSet<String>,
+    checklist: checklist::ActiveRows,
 }
 impl Journal {
     pub fn new(json: &str) -> Self {
@@ -71,6 +77,7 @@ impl Journal {
             visits: vec![],
             manual: vec![],
             asked: HashSet::new(),
+            checklist: checklist::ActiveRows::default(),
         }
     }
     pub fn attach(&mut self, path: PathBuf) {
@@ -122,11 +129,12 @@ impl Journal {
     pub fn clear_route(&mut self) {
         self.ambiguous = false;
         self.visits.clear();
-        self.area.clear();
+        self.depart();
         self.focus.clear();
     }
     pub fn depart(&mut self) {
-        self.area.clear()
+        self.area.clear();
+        self.invalidate_checklist();
     }
     pub fn reset(&mut self) {
         self.clear_route();
@@ -152,7 +160,7 @@ impl Journal {
         self.persist()
     }
     pub fn visit(&mut self, id: &str, name: &str, safe: bool, live: bool, t: u64) {
-        self.area.clear();
+        self.depart();
         let Some(i) = self
             .atlas
             .maps
@@ -175,6 +183,7 @@ impl Journal {
         if safe {
             return;
         }
+        self.checklist.enter(&zone.rewards);
         self.ambiguous = false;
         self.focus.clear();
         self.visits
@@ -193,6 +202,15 @@ impl Journal {
             _ => return None,
         };
         let label = format!("{} · {} · {what}", area.name, r.title);
+        self.checklist.edited(key);
+        self.store_mark(key, status, (status == "pending").then_some(t));
+        self.focus = key.into();
+        self.ambiguous = false;
+        Some(label)
+    }
+    // Both interfaces share the saved slots. Undo restores the original
+    // deadline of an explicit reminder, never creates a new one.
+    fn store_mark(&mut self, key: &str, status: &str, pending_at: Option<u64>) {
         self.manual.retain(|(k, _)| k != key);
         let marks = &mut self.save.slots[(self.save.profile - 1) as usize];
         if status == "unsure" {
@@ -200,13 +218,11 @@ impl Journal {
         } else {
             marks.insert(key.into(), status.into());
         }
-        if status == "pending" {
-            self.manual.push((key.to_owned(), t));
+        if let Some(at) = pending_at {
+            let pos = self.manual.partition_point(|(_, time)| *time <= at);
+            self.manual.insert(pos, (key.to_owned(), at));
         }
-        self.focus = key.into();
-        self.ambiguous = false;
         self.persist();
-        Some(label)
     }
     // Prioritise a player's explicit request, then the most recent live permanent reward.
     pub fn candidate(&self, t: u64) -> Option<&str> {

@@ -1,0 +1,249 @@
+#Requires -Version 7.2
+# Self-contained Win32 smoke test. No game, input injection, or desktop capture.
+param([string]$Bin = 'target/release', [string]$OutputDirectory = '', [switch]$AllMaps)
+$ErrorActionPreference = 'Stop'
+$fixture = Join-Path (Get-Location) ('.tools\checklist-qa-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($fixture)
+$bmp = Join-Path $fixture 'panel.bmp'
+$log = Join-Path $fixture 'preview.log'
+[IO.File]::WriteAllText($log, '')
+$exe = Join-Path $fixture 'campfire-core.exe'
+Copy-Item -LiteralPath (Join-Path $Bin 'campfire-core.exe') -Destination $exe
+Copy-Item -LiteralPath (Join-Path $Bin 'campfire.exe') -Destination $fixture
+if (!$OutputDirectory) { $OutputDirectory = $fixture }
+[void][IO.Directory]::CreateDirectory($OutputDirectory)
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ChecklistProbe {
+    [StructLayout(LayoutKind.Sequential)] public struct Bounds {public int x,y,right,bottom;}
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr prev,string name,string title);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int pid);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Bounds rect);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr hwnd,int index);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd,uint msg,IntPtr w,int l);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd,uint msg,int w,int l);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
+    public static IntPtr Find(int process) {
+        IntPtr h=IntPtr.Zero;
+        while((h=FindWindowEx(IntPtr.Zero,h,"CampfireChecklist",null))!=IntPtr.Zero) {
+            int pid;
+            GetWindowThreadProcessId(h, out pid);
+            if(pid==process) return h;
+        }
+        return IntPtr.Zero;
+    }
+    public static Bounds Rect(IntPtr h) {
+        Bounds r;
+        if(!GetWindowRect(h,out r)) throw new Exception("Window closed");
+        return r;
+    }
+    public static bool NonActivating(IntPtr h) {
+        // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
+        return (GetWindowLongW(h,-20) & 0x08000088)==0x08000088;
+    }
+}
+'@
+
+function Wait-Check([string]$reason, [scriptblock]$condition) {
+    for ($i=0; $i -lt 60; $i++) {
+        if ($daemon.HasExited) {throw 'Test daemon exited'}
+        if (& $condition) {return}
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Timed out: $reason"
+}
+function Test-Height([int]$height) {
+    if ($daemon.HasExited -or [ChecklistProbe]::Find($daemon.Id) -ne $window) {throw 'Lost QA window'}
+    $r = [ChecklistProbe]::Rect($window)
+    if ([ChecklistProbe]::IsWindowVisible($window)) {throw 'QA must stay hidden'}
+    if ($height -eq 1) {return $r.bottom-$r.y -eq 1}
+    $dpi = [ChecklistProbe]::GetDpiForWindow($window)
+    return ($r.bottom-$r.y) -eq [math]::Floor(($height*$dpi+48)/96) -and
+        ($r.right-$r.x) -eq [math]::Floor((224*$dpi+48)/96)
+}
+function Add-TestArea($area,$name) {
+    $script:lastFrame = [IO.File]::GetLastWriteTimeUtc($bmp)
+    $tick = [Environment]::TickCount64
+    $lines = "2026/12/19 11:22:00 $tick c0de0000 [DEBUG Client 123] Generating level 21 area ""$area"" with seed 0"
+    $lines += [Environment]::NewLine + "2026/12/19 11:22:00 $tick c0de0000 [INFO Client 123] [LOADING SCREEN] ($name) Duration = 1.25 seconds" + [Environment]::NewLine
+    [IO.File]::AppendAllText($log,$lines)
+}
+function Send-PanelEvent([int]$message,[int]$x,[int]$y) {
+    if ($daemon.HasExited -or [ChecklistProbe]::Find($daemon.Id) -ne $window) {throw 'Lost QA window'}
+    $scale = [ChecklistProbe]::GetDpiForWindow($window) / 96.0
+    $location = ([int]($x*$scale)) -bor ([int]($y*$scale) -shl 16)
+    if (![ChecklistProbe]::PostMessageW($window,$message,([int]($message -ne 0x202)),$location)) {throw 'Panel click failed'}
+}
+function Send-RowClick([int]$at) {
+    Send-PanelEvent 0x201 89 $at
+    Send-PanelEvent 0x202 89 $at
+}
+function Get-Marks {
+    (& $exe --status | ConvertFrom-Json).campaign.marks
+}
+function Send-Action($type,$value) {
+    $json = @{type=$type;value=$value} | ConvertTo-Json -Compress
+    if ($PSVersionTable.PSVersion -lt [Version]'7.3' -or $PSNativeCommandArgumentPassing -eq 'Legacy') {
+        $json = $json.Replace('"','\"')
+    }
+    $response = & $exe --send $json | ConvertFrom-Json
+    if (!$response) { throw "No snapshot after $type" }
+    return $response
+}
+function Save-Panel([string]$name) {
+    # Win32 DC handles are process-local. Hidden mode renders the panel to a
+    # fixture bitmap using its own paint code, never capturing any desktop.
+    $r = [ChecklistProbe]::Rect($window)
+    Wait-Check "rendered $name" {
+        if ([IO.File]::GetLastWriteTimeUtc($bmp) -le $script:lastFrame) { return $false }
+        $stream = [IO.MemoryStream]::new([IO.File]::ReadAllBytes($bmp))
+        try {
+            $surface = [Drawing.Bitmap]::FromStream($stream)
+            try {
+                if ($surface.Width -ne $r.right-$r.x -or $surface.Height -ne $r.bottom-$r.y) { return $false }
+                if ($surface.GetPixel(6,6).R -eq 0) { throw 'Panel was not painted' }
+                $surface.Save((Join-Path $OutputDirectory "$name.png"),[Drawing.Imaging.ImageFormat]::Png)
+                return $true
+            } finally { $surface.Dispose() }
+        } finally { $stream.Dispose() }
+    }
+}
+
+Write-Host $fixture
+Add-TestArea 'G2_4_1' '克斯'
+$dpiMode = [ChecklistProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
+$oldEnv = @{}
+$daemon = $null
+try {
+    foreach ($key in 'CAMPFIRE_DATA_DIR','CAMPFIRE_OVERLAY_PREVIEW','CAMPFIRE_POE2_LOG','CAMPFIRE_UPDATES') {
+        $oldEnv[$key] = [Environment]::GetEnvironmentVariable($key)
+    }
+    $env:CAMPFIRE_DATA_DIR = $fixture
+    $env:CAMPFIRE_OVERLAY_PREVIEW = 'hidden'
+    $env:CAMPFIRE_POE2_LOG = $log
+    $env:CAMPFIRE_UPDATES = 'off'
+    $daemon = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
+    Wait-Check 'window owner' { [ChecklistProbe]::Find($daemon.Id) -ne [IntPtr]::Zero }
+    $window = [ChecklistProbe]::Find($daemon.Id)
+    Wait-Check 'history' {(& $exe --status | ConvertFrom-Json).sensing.historical}
+    Start-Sleep -Milliseconds 220
+    if (!(Test-Height 1) -or ![ChecklistProbe]::NonActivating($window)) {throw 'Initial size/style'}
+    if ([ChecklistProbe]::SendMessageW($window, 0x21, [IntPtr]::Zero, 0).ToInt64() -ne 3) {throw 'Expected MA_NOACTIVATE'}
+    Add-TestArea 'G2_4_1' '克斯'
+    Wait-Check 'two pending' {Test-Height 88}
+    Save-Panel 'two'
+    $before = [ChecklistProbe]::Rect($window)
+    Send-PanelEvent 0x201 20 15
+    Send-PanelEvent 0x200 75 33
+    Send-PanelEvent 0x202 20 15
+    Wait-Check 'drag' {([ChecklistProbe]::Rect($window)).x -gt $before.x}
+    $dragged = ([ChecklistProbe]::Rect($window)).y
+    Send-RowClick 16
+    Wait-Check 'fold' {Test-Height 32}
+    Save-Panel 'folded'
+    if (([ChecklistProbe]::Rect($window)).y -ne $dragged) {throw 'Header moved during collapse'}
+    Start-Sleep -Milliseconds 350
+    Send-RowClick 16
+    Wait-Check 'expand' {Test-Height 88}
+    $script:lastFrame = [IO.File]::GetLastWriteTimeUtc($bmp)
+    Send-RowClick 45
+    Wait-Check 'queen checked' {(Get-Marks).queen -eq 'done'}
+    Start-Sleep -Milliseconds 600
+    Save-Panel 'undo'
+    if ((Get-Marks).kabala) {throw 'Wrong row touched'}
+    Send-RowClick 45
+    Wait-Check 'queen undone' {!(Get-Marks).queen}
+    Start-Sleep -Milliseconds 450
+    Send-RowClick 45
+    Send-RowClick 45
+    Wait-Check 'queen done once' {(Get-Marks).queen -eq 'done'}
+    Start-Sleep -Milliseconds 300
+    Send-RowClick 71
+    Wait-Check 'both done' { $m = Get-Marks; $m.queen -eq 'done' -and $m.kabala -eq 'done' }
+    $time = [Diagnostics.Stopwatch]::StartNew()
+    Wait-Check 'hide after undo interval' {Test-Height 1}
+    if ($time.ElapsedMilliseconds -lt 4300) {throw 'Last undo expired too early'}
+    Write-Host "Last undo hidden after $($time.ElapsedMilliseconds) ms from observed mark"
+    Add-TestArea 'G2_6' '巨人之谷'
+    Wait-Check 'one linked goal' {Test-Height 62}
+    Save-Panel 'linked'
+    Add-TestArea 'G1_1' '污流河畔'
+    Wait-Check 'no objectives' {Test-Height 1}
+    Add-TestArea 'G2_8' '德莎尔'
+    Wait-Check 'one new pending' {Test-Height 62}
+    Save-Panel 'one'
+    Send-PanelEvent 0x201 80 45
+    Add-TestArea 'G2_town' '阿杜拉的商队'
+    Wait-Check 'town' {Test-Height 1}
+    Send-PanelEvent 0x202 80 45
+    if ((Get-Marks).letter) {throw 'Stale click was accepted'}
+
+    Add-TestArea 'G2_8' '德莎尔'
+    Wait-Check 'field' {Test-Height 62}
+    $away = Join-Path $fixture 'rotated.log'
+    [IO.File]::Move($env:CAMPFIRE_POE2_LOG, $away)
+    Wait-Check 'missing log' {Test-Height 1}
+    [IO.File]::Move($away, $env:CAMPFIRE_POE2_LOG)
+    Wait-Check 'reconnected history' {(& $exe --status | ConvertFrom-Json).sensing.status -eq 'watching'}
+    if (!(Test-Height 1)) {throw 'Historical replay must not show panel'}
+    Add-TestArea 'G2_8' '德莎尔'
+    Wait-Check 'fresh visit' {Test-Height 62}
+    Send-PanelEvent 0x201 80 45
+    $second = Send-Action 'profile' '2'
+    Wait-Check 'profile invalidation' {Test-Height 1}
+    Send-PanelEvent 0x202 80 45
+    if ($second.campaign.profile -ne 2 -or (Get-Marks).queen -or (Get-Marks).letter) {throw 'Profiles crossed'}
+    Add-TestArea 'G2_4_1' '克斯'
+    Wait-Check 'profile 2 unmarked' {Test-Height 88}
+    [void](Send-Action 'mark' 'queen:skipped')
+    Wait-Check 'skipped' {Test-Height 62}
+    Save-Panel 'remaining'
+    $prior = [IO.File]::GetLastWriteTimeUtc($bmp)
+    [void](Send-Action 'mark' 'kabala:pending')
+    Wait-Check 'replaced row token' {[IO.File]::GetLastWriteTimeUtc($bmp) -gt $prior}
+    Send-RowClick 45
+    Wait-Check 'pending checked' {(Get-Marks).kabala -eq 'done'}
+    Start-Sleep -Milliseconds 400
+    Send-RowClick 45
+    Wait-Check 'restore pending' {(Get-Marks).kabala -eq 'pending'}
+    [void](Send-Action 'profile' '1')
+    Wait-Check 'profile 1 restored' {Test-Height 1}
+    & $exe --stop | Out-Null
+    if (!$daemon.WaitForExit(4000) -or [ChecklistProbe]::Find($daemon.Id) -ne [IntPtr]::Zero) {throw 'Window survived exit'}
+    $daemon = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
+    Wait-Check 'restart' { [ChecklistProbe]::Find($daemon.Id) -ne [IntPtr]::Zero }
+    $window = [ChecklistProbe]::Find($daemon.Id)
+    $stored = Get-Marks
+    if ($stored.queen -ne 'done' -or $stored.kabala -ne 'done') {throw 'Progress lost on restart'}
+    Add-TestArea 'G2_4_1' '克斯'
+    Wait-Check 'fresh completed map' { (& $exe --status | ConvertFrom-Json).location -eq 'field' }
+    Start-Sleep -Milliseconds 220
+    if (!(Test-Height 1)) {throw 'No remaining tasks'}
+    if ($AllMaps) {
+        [void](Send-Action 'profile' '3')
+        $maps = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../data/poe2-cn.json') -Raw | ConvertFrom-Json).maps
+        $count = 0
+        foreach ($map in ($maps | Where-Object { $_.rewards.Count -gt 0 })) {
+            Add-TestArea $map.ids[0] $map.name
+            Wait-Check "area $($map.name)" {Test-Height (36 + 26 * $map.rewards.Count)}
+            Save-Panel ("map-" + $map.rewards[0].key)
+            $count++
+        }
+        Write-Host "PASS: $count reward maps"
+    }
+    Write-Host 'PASS: hidden daemon-only panel, history, non-activation, drag, fold, expand, mark, undo, double-click, timeout, linked goals, no tasks, town, log rotation, profiles, skip, pending, persistence and exit'
+} finally {
+    try {
+        if ($daemon -and !$daemon.HasExited) {
+            & $exe --stop | Out-Null
+            if (!$daemon.WaitForExit(4000)) {throw 'QA daemon did not exit'}
+        }
+    } finally {
+        foreach ($key in $oldEnv.Keys) { [Environment]::SetEnvironmentVariable($key,$oldEnv[$key]) }
+        [void][ChecklistProbe]::SetThreadDpiAwarenessContext($dpiMode)
+    }
+}

@@ -6,7 +6,7 @@ members = ["crates/protocol", "crates/core", "src-tauri"]
 edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-only"
-version = "0.4.0"
+version = "0.5.0-preview.1"
 
 [workspace.dependencies]
 campfire-protocol = { path = "crates/protocol" }

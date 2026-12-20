@@ -31,6 +31,75 @@ fn alerts(s: &Snapshot) -> usize {
 }
 
 #[test]
+fn live_checklist_follows_confirmed_pairs_and_invalidates_late_clicks() {
+    let (mut e, mut c) = fresh();
+    let zone = entered(100, "G1_11", FIELD);
+    c.feed(zone.as_bytes(), false, 100, &mut e, 1);
+    assert!(e.checklist(1).is_none());
+    c.feed(zone.as_bytes(), true, 13_000, &mut e, 2);
+    assert!(e.checklist(2).is_none());
+    c.feed(zone.as_bytes(), true, 110, &mut e, 3);
+    let first = e.checklist(3).unwrap().rows[0].token.clone();
+    c.feed(
+        line(111, ": 你得到了 2 点武器组天赋点。").as_bytes(),
+        true,
+        111,
+        &mut e,
+        4,
+    );
+    assert_eq!(e.checklist(4).unwrap().rows[0].token, first);
+    for (i, event) in [
+        "Connecting to instance server at test",
+        "Abnormal disconnect: test",
+        "[STREAMLINE] Shutdown",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let t = 5 + i as u64;
+        let token = e.checklist(t).unwrap().rows[0].token.clone();
+        c.feed(line(120, event).as_bytes(), true, 120, &mut e, t);
+        assert!(e.checklist(t).is_none());
+        c.feed(
+            entered(121, "G1_11", FIELD).as_bytes(),
+            true,
+            121,
+            &mut e,
+            t,
+        );
+        assert!(!e.checklist_click(token, t));
+    }
+    for (i, status) in ["paused", "missing", "reopening", "unavailable"]
+        .into_iter()
+        .enumerate()
+    {
+        let t = 10 + i as u64;
+        let token = e.checklist(t).unwrap().rows[0].token.clone();
+        e.source(status, t);
+        assert!(e.checklist(t).is_none());
+        e.source("watching", t);
+        assert!(e.checklist(t).is_none());
+        c.feed(
+            entered(131, "G1_11", FIELD).as_bytes(),
+            true,
+            131,
+            &mut e,
+            t,
+        );
+        assert!(!e.checklist_click(token, t));
+    }
+    c.feed(
+        entered(150, "G1_town", TOWN).as_bytes(),
+        true,
+        150,
+        &mut e,
+        20,
+    );
+    assert!(e.checklist(20).is_none());
+    assert!(e.update_ms(State, 21).campaign.marks.is_empty());
+}
+
+#[test]
 fn no_retroactive_decisions_or_chat_leakage() {
     let (mut e, mut c) = fresh();
     e.update(Pending, 0);

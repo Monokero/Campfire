@@ -67,16 +67,18 @@ pub struct Updates {
 }
 impl Updates {
     pub fn new() -> Self {
-        let enabled = match env::var("CAMPFIRE_UPDATES").as_deref() {
-            Ok("on") => true,
-            Ok("off") => false,
-            _ => {
-                !cfg!(debug_assertions)
-                    && env::var_os("CAMPFIRE_DATA_DIR").is_none()
-                    && env::current_exe()
-                        .is_ok_and(|p| p.with_file_name("THIRD-PARTY-NOTICES.txt").is_file())
-            }
-        };
+        // Public release feed only accepts stable x.y.z versions.
+        let enabled = env!("CARGO_PKG_VERSION_PRE").is_empty()
+            && match env::var("CAMPFIRE_UPDATES").as_deref() {
+                Ok("on") => true,
+                Ok("off") => false,
+                _ => {
+                    !cfg!(debug_assertions)
+                        && env::var_os("CAMPFIRE_DATA_DIR").is_none()
+                        && env::current_exe()
+                            .is_ok_and(|p| p.with_file_name("THIRD-PARTY-NOTICES.txt").is_file())
+                }
+            };
         let mut status = if enabled { "" } else { "off" };
         let mut next = Instant::now();
         if enabled && fs::remove_file(directory().join("updates/failed")).is_ok() {

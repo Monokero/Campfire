@@ -66,11 +66,15 @@ foreach ($entry in ($npm.GetEnumerator() | Sort-Object Key)) {
     Add-DependencyNotice "$($pkg.name)@$($pkg.version)" $entry.Value.license $entry.Value.resolved $dir
 }
 
+$sourceInfo = if ($Version -match '-preview\.') {
+    'Local preview. Corresponding source and build scripts are in the local Campfire working tree.'
+} else {
+    "Corresponding source and build scripts for this exact version`nhttps://github.com/Monokero/Campfire/tree/v$Version"
+}
 $header = @"
 Campfire $Version for Windows x64
 GPL-3.0-only. See LICENSE for the terms covering Campfire.
-Corresponding source and build scripts for this exact version
-https://github.com/Monokero/Campfire/tree/v$Version
+$sourceInfo
 
 Third-party notices
 This list includes Rust build dependencies for Windows x64 and frontend runtime dependencies.

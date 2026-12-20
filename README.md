@@ -1,14 +1,20 @@
 # 篝火 Campfire
 
-Windows x64 桌面试用版 0.4.0。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.1。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
-**[下载 Windows x64 最新版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
+**[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
+
+## 置顶清单预览
+
+本地预览包独立解压，不自动更新。双击 `克斯清单演示.exe` 看两项模拟目标，拖动标题可移动，轻点标题可折叠。点一行完成，5 秒内再点原行可撤销。再次双击入口或在演示托盘里选择「结束清单演示」即可退出。每次演示使用独立临时档案，可以与旧版并行。
+
+真实游戏使用 `campfire.exe`。如有旧版后台，先在方便结束本局时从旧版托盘完全退出。新工作台沿用本机进度，请先选对档案。游戏在前台，且实时日志确认进入尚有目标的地图时，才会显示清单。建议使用窗口化或无边框模式，独占全屏尚待验证。
 
 ## 第一次使用
 
 1. 将压缩包里的全部文件解压到自己有写入权限的独立文件夹，双击 `campfire.exe`。请保留同目录的后台程序与随附说明。需要 Windows 10/11 x64 和 Microsoft Edge WebView2，更新功能使用系统自带的 Windows PowerShell 5.1。
 2. 在 WeGame 启动游戏。看到「日志监听中」后，试着切一次地图，再问「我现在在哪？」。每位玩家的进度、设置和对话均留在自己的电脑上。
-3. 如果已在运行 0.3.x，请在托盘里完全退出旧版，随后打开新版。结束本局会清空临时对话与约定，已勾选的地图奖励保留。
+3. 结束本局会清空临时对话与约定，已勾选的地图奖励保留。
 
 ## 更新
 
@@ -64,6 +70,22 @@ npm.cmd run desktop
 构建脚本依次执行 npm ci、TypeScript 检查、Vite 构建、Rust 核心测试和 release 构建。已安装前端依赖时可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -SkipInstall`。Rust 直接使用 Cargo 和 tauri-build 嵌入 dist。浏览器单开 Vite 不具备 Tauri IPC。锁文件均已提交。
 
 ## 运行与验证
+
+### 本地预览包
+
+在项目根目录使用 PowerShell 7.2 或更新版本。先安装锁定的 npm 依赖，配置好 Rust 和 MSVC，再构建工作台与后台。以下步骤只使用 `target/release` 成品，不替换现有 `portable`。预览包不签名，也不会上传。
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+cargo build --release --workspace --locked
+pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
+pwsh -NoProfile -File scripts/package-preview.ps1
+```
+
+打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.1` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项清单、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
+
+### 其他检查
 
 `pwsh -NoProfile -File scripts/tray-smoke.ps1 portable` 在交互式 Windows 桌面上启动隔离的测试后台。脚本向测试实例发送托盘回调，核验图标注册、打开、最小化恢复、关窗驻留、静音、重开和完全退出。回调消息号与窗口类名来自当前锁定的 tray-icon 版本，升级该依赖时需重新核对。
 

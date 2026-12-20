@@ -2,6 +2,8 @@
 mod engine;
 mod journal;
 mod model;
+#[cfg(windows)]
+mod overlay;
 mod poe2;
 #[cfg(windows)]
 mod tray;
@@ -75,7 +77,14 @@ fn serve(inherit: bool) -> io::Result<()> {
     }
     let mut speaker = voice::Speaker::default();
     #[cfg(windows)]
-    let mut tray = tray::Tray::start(engine.muted());
+    let mode = overlay::Mode::detect();
+    #[cfg(windows)]
+    let mut tray = match mode {
+        overlay::Mode::Hidden => None,
+        _ => tray::Tray::start(engine.muted(), mode == overlay::Mode::Preview),
+    };
+    #[cfg(windows)]
+    let mut panel = overlay::Overlay::start(mode);
     #[cfg(windows)]
     let mut updates = update::Updates::new();
     if engine.voice {
@@ -91,6 +100,16 @@ fn serve(inherit: bool) -> io::Result<()> {
         let due = engine.alert_due(now);
         if watcher.poll(&mut engine, now, due) {
             speaker.stop();
+        }
+        #[cfg(windows)]
+        if let Some(panel) = panel.as_ref() {
+            for token in panel.clicks.try_iter() {
+                let now = offset + start.elapsed().as_millis() as u64;
+                if watcher.poll(&mut engine, now, true) {
+                    speaker.stop();
+                }
+                engine.checklist_click(token, now);
+            }
         }
         match listener.accept() {
             Ok((mut client, _)) => {
@@ -137,8 +156,14 @@ fn serve(inherit: bool) -> io::Result<()> {
         if let Some(icon) = tray.as_mut() {
             icon.sync(engine.muted(), updates.ready())
         }
+        #[cfg(windows)]
+        if let Some(panel) = panel.as_mut() {
+            panel.sync(engine.checklist(offset + start.elapsed().as_millis() as u64));
+        }
     }
     speaker.stop();
+    #[cfg(windows)]
+    drop(panel);
     #[cfg(windows)]
     drop(tray);
     let _ = fs::remove_file(file);

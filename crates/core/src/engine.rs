@@ -117,6 +117,28 @@ fn record(list: &mut Vec<Entry>, at: u64, kind: &str, text: &str) {
     });
 }
 impl<A: Adapter> Engine<A> {
+    fn live_field(&self) -> bool {
+        self.automatic_place
+            && self.location == Place::Field
+            && self.in_field
+            && self.sensing.status == "watching"
+            && !self.sensing.loading
+            && !self.sensing.manual
+            && !self.sensing.historical
+    }
+    pub fn checklist(&self, now: u64) -> Option<crate::journal::MapChecklist> {
+        if !self.live_field() {
+            return None;
+        }
+        self.journal.checklist(now)
+    }
+
+    // Local UI only. Do not route these clicks through conversation actions
+    // that cancel inference, stop speech, or switch the coaching topic.
+    pub fn checklist_click(&mut self, token: crate::journal::ChecklistToken, now: u64) -> bool {
+        self.live_field() && self.journal.checklist_click(token, now)
+    }
+
     #[cfg(windows)]
     pub fn muted(&self) -> bool {
         self.muted
@@ -712,6 +734,7 @@ impl<A: Adapter> Engine<A> {
             self.last_tick = None;
         }
         if matches!(action, Town | Explore | Loading | Death) {
+            self.journal.invalidate_checklist();
             self.automatic_place = false;
             self.sensing.manual = true;
             self.sensing.loading = false;
