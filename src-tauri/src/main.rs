@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use campfire_protocol::{Action, Snapshot, invoke};
 use std::{env, process::Command, time::Duration};
+#[cfg(windows)]
+mod install;
 
 fn connect() -> Result<Snapshot, String> {
     if let Ok(snapshot) = invoke(Action::State) {
@@ -71,6 +73,15 @@ fn reference(page: String) -> Result<(), String> {
     Ok(())
 }
 fn main() {
+    #[cfg(windows)]
+    {
+        let background = env::args_os().nth(1).is_some_and(|v| v == "--background");
+        match install::launch(background) {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(_) => install::failed(background),
+        }
+    }
     tauri::Builder::default()
         .setup(|app| {
             use tauri::Manager;

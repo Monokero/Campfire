@@ -150,6 +150,8 @@ impl Canvas {
             "清单演示".into()
         } else if folded {
             format!("{} 项待办", map.rows.iter().filter(|r| !r.done).count())
+        } else if !map.name.is_empty() {
+            map.name.clone()
         } else {
             format!("档案 {}", map.profile)
         };

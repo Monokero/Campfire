@@ -6,7 +6,8 @@ const UNDO_MS: u64 = 5_000;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapChecklist {
     pub area: String,
-    pub profile: u8,
+    pub profile: u16,
+    pub name: String,
     pub save_error: bool,
     pub rows: Vec<ChecklistRow>,
 }
@@ -140,6 +141,7 @@ impl Journal {
         (!rows.is_empty()).then(|| MapChecklist {
             area: self.area.clone(),
             profile: self.save.profile,
+            name: self.name().to_owned(),
             save_error: self.save_error,
             rows,
         })

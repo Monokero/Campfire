@@ -9,7 +9,7 @@ const { area, write, errors, status } = qa
 async function testLegacySlots() {
   const test = createSession(process.argv[2])
   const v1 = path.join(test.dir, 'poe2-progress-v1.json')
-  const v2 = path.join(test.dir, 'poe2-progress-v2.json')
+  const v3 = path.join(test.dir, 'poe2-progress-v3.json')
   const legacy = {
     profile: 2, auto_check: false,
     slots: [{ wolf: 'done' }, { crow: 'done', queen: 'skipped' }, { sun: 'pending' }],
@@ -24,13 +24,13 @@ async function testLegacySlots() {
     assert.equal(initial.profile, 2)
     assert.equal(initial.autoCheck, false)
     assert.deepEqual(initial.marks, legacy.slots[1])
-    assert(!fs.existsSync(v2), 'Reading an old profile should not write a save')
+    assert(!fs.existsSync(v3), 'Reading an old profile should not write a save')
     test.area('G1_11', '猎场')
     for (let i = 0; i < 50 && test.status().overlay.reason !== 'ready'; i++) await delay(100)
     assert.equal(test.status().overlay.pending, 2, 'The previously checked crow stays checked')
     test.dispatch({ type: 'mark', value: 'hunting-ritual:done' })
     legacy.slots[1]['hunting-ritual'] = 'done'
-    assert.deepEqual(JSON.parse(fs.readFileSync(v2, 'utf8')), legacy)
+    assert.deepEqual(JSON.parse(fs.readFileSync(v3, 'utf8')), { ...legacy, auto_switch: true, people: {} })
     assert.deepEqual(select(3).marks, legacy.slots[2])
     assert.deepEqual(select(1).marks, legacy.slots[0])
     assert.deepEqual(select(2).marks, legacy.slots[1])
@@ -40,7 +40,7 @@ async function testLegacySlots() {
     assert.equal(test.status().campaign.autoCheck, false)
     assert.equal(fs.readFileSync(v1, 'utf8'), original)
     assert.equal(fs.statSync(v1).mtimeMs, modified)
-    console.log('PASS: read-only legacy migration, all three slots preserved, v2 preferred after restart')
+    console.log('PASS: read-only legacy migration, all three slots preserved, v3 preferred after restart')
   } finally {
     await test.close()
   }
@@ -79,7 +79,8 @@ async function run() {
   assert.equal(live.deaths, 1)
   assert.equal(live.sensing.events, 5)
   assert.equal(live.reward, 'pending')
-  assert(!JSON.stringify(live).includes('虚构'))
+  assert.equal(live.campaign.profiles[0].name, '虚构角色')
+  assert(!JSON.stringify({ ...live, campaign: undefined }).includes('虚构'))
   await click('常用提问')
   await click('我现在在哪？')
   await page.getByText(/最近一次记录是/).waitFor()
@@ -109,6 +110,7 @@ async function run() {
   await click('开始新一局')
   await reveal(page, 'activity')
   await page.getByText('等待新事件', { exact: true }).waitFor()
+  write(': 虚构角色（决斗者）目前等级： 14')
   area('G2_4_1', '克斯', 21)
   await title('克斯')
   await click('全部 50 图')

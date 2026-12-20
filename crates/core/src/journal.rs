@@ -1,7 +1,9 @@
 //! Local campaign checklist. A visit is evidence of a route, never of a missing reward.
 mod checklist;
+mod profiles;
 use campfire_protocol::{Campaign, OverlayPriorities};
 pub use checklist::{ChecklistToken, MapChecklist};
+pub use profiles::{Recognition, valid_name};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -60,16 +62,12 @@ impl Priority {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct Save {
-    profile: u8,
-    auto_check: bool,
-    slots: [BTreeMap<String, String>; 3],
-}
+use profiles::{Identity, Save};
 
 pub struct Journal {
     atlas: Atlas,
     save: Save,
+    identity: Identity,
     path: Option<PathBuf>,
     save_error: bool,
     unreadable: bool,
@@ -87,11 +85,8 @@ impl Journal {
     pub fn new(json: &str) -> Self {
         Self {
             atlas: serde_json::from_str(json).expect("validated embedded atlas"),
-            save: Save {
-                profile: 1,
-                auto_check: true,
-                slots: Default::default(),
-            },
+            save: Save::default(),
+            identity: Identity::default(),
             path: None,
             save_error: false,
             unreadable: false,
@@ -105,34 +100,31 @@ impl Journal {
             checklist: checklist::ActiveRows::default(),
         }
     }
-    /// Older builds reject a slot containing an unknown key. Never add the
-    /// expanded atlas to their file. First save forks all three slots locally.
+    /// A legacy version cannot represent additional slots and names. Never
+    /// overwrite either legacy file, even if a newer one is corrupt.
     pub fn attach_profiles(&mut self, dir: &Path) {
-        let path = dir.join("poe2-progress-v2.json");
-        let data = match fs::read(&path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                fs::read(dir.join("poe2-progress-v1.json"))
-            }
-            other => other,
-        };
-        match data {
-            Ok(bytes) => {
-                if let Ok(save) = serde_json::from_slice::<Save>(&bytes)
-                    && (1..=3).contains(&save.profile)
-                    && save.slots.iter().all(|s| {
-                        s.iter().all(|(k, v)| {
-                            self.item(k).is_some()
-                                && matches!(v.as_str(), "pending" | "done" | "skipped")
+        let path = dir.join("poe2-progress-v3.json");
+        for version in [3, 2, 1] {
+            match fs::read(dir.join(format!("poe2-progress-v{version}.json"))) {
+                Ok(bytes) => {
+                    if let Ok(save) = serde_json::from_slice::<Save>(&bytes)
+                        && save.valid(version)
+                        && save.slots.iter().all(|s| {
+                            s.iter().all(|(k, v)| {
+                                self.item(k).is_some()
+                                    && matches!(v.as_str(), "pending" | "done" | "skipped")
+                            })
                         })
-                    })
-                {
-                    self.save = save;
-                } else {
-                    self.unreadable = true;
+                    {
+                        self.save = save;
+                    } else {
+                        self.unreadable = true;
+                    }
                 }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => self.unreadable = true,
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => self.unreadable = true,
+            break;
         }
         self.save_error = self.unreadable;
         self.path = Some(path);
@@ -176,16 +168,6 @@ impl Journal {
         self.manual.clear();
         self.asked.clear();
     }
-    pub fn profile(&mut self, s: &str) -> Option<String> {
-        let p = s.parse::<u8>().ok()?;
-        if !(1..=3).contains(&p) || p == self.save.profile {
-            return None;
-        }
-        self.reset();
-        self.save.profile = p;
-        self.persist();
-        Some(format!("已切到档案 {p} · 从下次切图重新记录"))
-    }
     pub fn auto(&mut self, on: bool) {
         if self.save.auto_check == on && !self.save_error {
             return;
@@ -211,7 +193,7 @@ impl Journal {
         };
         let zone = &self.atlas.maps[i];
         self.area.clone_from(&zone.name);
-        if !live {
+        if !live || self.locked() {
             return;
         }
         if !self.visited.contains(&zone.name) {
@@ -230,6 +212,9 @@ impl Journal {
         }
     }
     pub fn mark(&mut self, key: &str, status: &str, t: u64) -> Option<String> {
+        if self.locked() {
+            return None;
+        }
         let (area, r) = self.item(key)?;
         let what = match status {
             "unsure" => "待核对",
@@ -312,6 +297,12 @@ impl Journal {
     pub fn snapshot(&self, t: u64) -> Campaign {
         Campaign {
             profile: self.save.profile,
+            profiles: self.profiles(),
+            candidates: self.candidates(),
+            auto_switch: self.save.auto_switch,
+            identity: self.mode().into(),
+            revision: self.revision(),
+            locked: self.locked(),
             auto_check: self.save.auto_check,
             save_error: self.save_error,
             marks: self.marks().clone(),

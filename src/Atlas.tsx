@@ -18,6 +18,7 @@ import {
 import { oldCoreHint, type Action, type Session } from './api'
 import data from '../data/poe2-cn.json'
 import { IconButton } from './Controls'
+import { ProfilePicker } from './ProfilePicker'
 import './atlas.css'
 
 type Props = { s: Session; send: (action: Action, value?: string) => void }
@@ -86,7 +87,7 @@ function Status({ r, s, send }: Props & { r: Item }) {
   return (
     <div className="checks" role="group" aria-label={r.title + '的状态'}>
       {Object.entries(statuses).map(([k, v]) => (
-        <button key={k} disabled={!s.overlay?.priorities} aria-pressed={v === label(s, r)} onClick={() => send('mark', r.key + ':' + k)}>
+        <button key={k} disabled={!s.overlay?.priorities || s.campaign.locked} aria-pressed={v === label(s, r)} onClick={() => send('mark', r.key + ':' + k)}>
           {v}
         </button>
       ))}
@@ -125,11 +126,11 @@ export function MapSummary({ s, send, browse }: Props & { browse: () => void }) 
           全部 {maps.length} 图
         </button>
       </div>
+      <ProfilePicker s={s} send={send} />
       <div className="zone-card">
         <button className="zone-open" onClick={browse}>
           <span className="row">
             <b>{zone?.name || '一、二章地图'}</b>
-            <span>档案 {c.profile}</span>
             <ChevronRight />
           </span>
           {!zone?.rewards.length && (zone?.tip || '按区域查看永久奖励与容易错过的支线。')}
@@ -143,7 +144,7 @@ export function MapSummary({ s, send, browse }: Props & { browse: () => void }) 
               <button
                 role="checkbox"
                 aria-checked={checked}
-                disabled={outdated}
+                disabled={outdated || c.locked}
                 title={label(s, r) + ' · ' + (checked ? '撤销完成' : '确认完成')}
                 onClick={() => send('mark', r.key + (checked ? ':unsure' : ':done'))}
               >
@@ -244,21 +245,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
             <span>国服 {data.version}</span>
           </div>
           <div className="atlas-tools">
-            <label title="切换游戏角色后，手动选择对应的档案">
-              本机档案
-              <select
-                aria-label="本机档案"
-                disabled={outdated}
-                value={c.profile}
-                onChange={(e) => send('profile', e.target.value)}
-              >
-                {[1, 2, 3].map((n) => (
-                  <option key={n} value={n}>
-                    档案 {n}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ProfilePicker s={s} send={send} />
             <IconButton label="关闭地图清单" onClick={close}><X /></IconButton>
           </div>
         </div>

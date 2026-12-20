@@ -92,16 +92,19 @@ impl Cursor {
             }
             if !self.discard
                 && let Ok(s) = std::str::from_utf8(&self.partial)
-                && let Some(evt) = self.decoder.parse(s.trim_end_matches(['\r', '\n']))
             {
-                // CN client's third column is Windows uptime in milliseconds.
-                // Reject delayed appends and replayed rows even when the byte offset is new.
-                let timely = clock == 0
-                    || (evt.tick <= clock + 1500 && clock.saturating_sub(evt.tick) <= 12_000);
-                if !new {
-                    engine.recap(&evt.signal, evt.at);
+                let now_tick = (new && !self.historical_line).then_some(clock);
+                if let Some(evt) = self
+                    .decoder
+                    .parse(s.trim_end_matches(['\r', '\n']), now_tick)
+                {
+                    if !new {
+                        engine.recap(&evt.signal, evt.at);
+                    }
+                    cancel |= engine.observe(evt.signal, evt.live, now);
                 }
-                cancel |= engine.observe(evt.signal, new && !self.historical_line && timely, now);
+            } else {
+                self.decoder.break_pair();
             }
             self.discard = false;
             self.partial.clear();

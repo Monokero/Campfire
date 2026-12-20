@@ -1,11 +1,11 @@
 //! Strict, stateful decoder for the WeGame UTF-8 client log.
-//! No general chat parsing. A role can only be compared inside this decoder.
-use crate::engine::Signal;
-use std::hash::{BuildHasher, RandomState};
+//! No general chat parsing. Strict system events only; no monster or server details leave here.
+use crate::{engine::Signal, journal::valid_name};
+use campfire_protocol::Character;
 
 pub struct Event<'a> {
     pub at: &'a str,
-    pub tick: u64,
+    pub live: bool,
     pub signal: Signal,
 }
 
@@ -19,9 +19,9 @@ struct Generation {
 pub struct Decoder {
     pid: Option<u32>,
     pending: Option<Generation>,
-    actor_key: RandomState,
-    actor: Option<u64>,
-    defeat: Option<(u64, u64)>,
+    defeat: Option<(String, u64)>,
+    short: Option<(String, u64, bool)>,
+    login: bool,
 }
 
 struct Row<'a> {
@@ -102,7 +102,8 @@ fn number(s: &str, end: &str) -> Option<u16> {
 }
 
 impl Decoder {
-    pub fn parse<'a>(&mut self, line: &'a str) -> Option<Event<'a>> {
+    pub fn parse<'a>(&mut self, line: &'a str, clock: Option<u64>) -> Option<Event<'a>> {
+        let short = self.short.take();
         let Row {
             pid,
             at,
@@ -110,18 +111,26 @@ impl Decoder {
             debug,
             text,
         } = row(line)?;
+        // CN client ticks are Windows uptime in ms. Both halves of a death
+        // pair must be new, complete and timely. A stale half cannot prime it.
+        let live =
+            clock.is_some_and(|n| n == 0 || (tick <= n + 1500 && n.saturating_sub(tick) <= 12_000));
         let switched = self.pid.is_some_and(|old| old != pid);
-        if self.pid != Some(pid) || text == "[STARTUP] Game Start" {
+        let connected = !debug && text.starts_with("Connected to ");
+        if self.pid != Some(pid) || text == "[STARTUP] Game Start" || connected {
             *self = Self {
                 pid: Some(pid),
+                login: connected,
                 ..Self::default()
             };
-            if text == "[STARTUP] Game Start"
-                || (switched && !text.starts_with("Generating level "))
-            {
+            if text == "[STARTUP] Game Start" || switched || connected {
+                // A first generation can coincide with the process changing.
+                if switched && debug {
+                    self.pending = generation(text, tick);
+                }
                 return Some(Event {
                     at,
-                    tick,
+                    live,
                     signal: Signal::Session,
                 });
             }
@@ -134,7 +143,18 @@ impl Decoder {
         {
             self.pending = None;
             Signal::Travel
+        } else if !debug
+            && self.pending.is_some()
+            && !self.login
+            && (text.starts_with(": 当前聊天频道：") || text.starts_with(": 当前交易频道："))
+        {
+            // Some clients reconnect via character selection without a PID
+            // change. Keep the in-flight generation for its loading screen.
+            self.login = true;
+            self.defeat = None;
+            Signal::Session
         } else if !debug && text.starts_with("[LOADING SCREEN]") {
+            self.login = false;
             // One completion consumes at most one generation. Menu SCENE messages are irrelevant.
             let matched = self.pending.take().filter(|g| {
                 tick.checked_sub(g.tick)
@@ -163,49 +183,77 @@ impl Decoder {
                 || text.starts_with("Abnormal disconnect:"))
         {
             self.pending = None;
+            self.defeat = None;
+            self.login = false;
             Signal::Session
         } else if !debug {
-            self.system(text.strip_prefix(": ")?, at, tick)?
+            let system = text.strip_prefix(": ")?;
+            if let Some((name, previous, was_live)) = short
+                && live == was_live
+                && tick.checked_sub(previous).is_some_and(|delta| delta <= 100)
+                && let Some(enemy) = system
+                    .strip_prefix(&name)
+                    .and_then(|s| s.strip_prefix(" 被 "))
+                    .and_then(|s| s.strip_suffix(" 击败了。"))
+                && !enemy.is_empty()
+                && enemy.chars().count() <= 80
+                && enemy
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || "·， -()（）「」".contains(c))
+            {
+                Signal::Down { name, pair: true }
+            } else {
+                self.system(system, at, tick, live)?
+            }
         } else {
             return None;
         };
-        Some(Event { at, tick, signal })
+        Some(Event { at, live, signal })
     }
 
-    fn actor(&self, name: &str) -> Option<u64> {
-        if name.is_empty()
-            || name.chars().count() > 40
-            || name.contains([' ', ':', '：', '@', '#', '<', '>'])
+    pub fn break_pair(&mut self) {
+        self.short = None;
+    }
+
+    fn system(&mut self, text: &str, at: &str, tick: u64, live: bool) -> Option<Signal> {
+        if let Some(name) = text
+            .strip_suffix(" 进入了此区域。")
+            .or_else(|| text.strip_suffix(" 离开了此区域。"))
         {
-            return None;
+            return valid_name(name).then(|| Signal::Peer(name.into()));
         }
-        Some(self.actor_key.hash_one(name))
-    }
-
-    fn system(&mut self, text: &str, at: &str, tick: u64) -> Option<Signal> {
         if let Some(name) = text.strip_suffix(" 被击败了。") {
-            // The separate "被 <怪物> 击败了。" line is detail, never a second death.
-            let actor = self.actor(name)?;
-            if self
-                .defeat
-                .is_some_and(|(id, t)| actor == id && tick.abs_diff(t) < 2000)
+            if !valid_name(name)
+                || self
+                    .defeat
+                    .as_ref()
+                    .is_some_and(|(id, t)| name == id && tick.abs_diff(*t) < 2000)
             {
                 return None;
             }
-            let matched = self.actor == Some(actor);
-            self.defeat = Some((actor, tick));
-            return Some(Signal::Down { matched });
+            self.defeat = Some((name.into(), tick));
+            self.short = Some((name.into(), tick, live));
+            return Some(Signal::Down {
+                name: name.into(),
+                pair: false,
+            });
         }
         if let Some((prefix, n)) = text.split_once("）目前等级：") {
             let (name, class) = prefix.split_once('（')?;
             let level = n.trim().parse::<u8>().ok()?;
-            if !(1..=100).contains(&level) || !label(class) {
+            if !(1..=100).contains(&level)
+                || !valid_name(name)
+                || !label(class)
+                || !class.chars().all(|c| c.is_alphanumeric() || c == '·')
+            {
                 return None;
             }
-            let actor = self.actor(name)?;
-            let changed = self.actor.replace(actor).is_some_and(|a| a != actor);
             return Some(Signal::Rank {
-                changed,
+                actor: Character {
+                    name: name.into(),
+                    class: class.into(),
+                    level,
+                },
                 description: format!("{class} {level} 级 · {}", &at[5..16]),
             });
         }
@@ -265,7 +313,7 @@ pub fn audit(path: &std::path::Path) -> std::io::Result<()> {
             *counts.entry("invalid_utf8").or_default() += 1;
             continue;
         };
-        let Some(ev) = decoder.parse(s.trim_end_matches(['\r', '\n'])) else {
+        let Some(ev) = decoder.parse(s.trim_end_matches(['\r', '\n']), None) else {
             continue;
         };
         let key = match ev.signal {
@@ -276,7 +324,9 @@ pub fn audit(path: &std::path::Path) -> std::io::Result<()> {
             Signal::Session => "session_boundary",
             Signal::Uncertain => "unmatched_load",
             Signal::Travel => continue,
+            Signal::Down { pair: true, .. } => "death_detail",
             Signal::Down { .. } => "death",
+            Signal::Peer(_) => "party_transition",
             Signal::Rank { .. } => "level",
             Signal::Fact { kind, .. } => kind,
         };

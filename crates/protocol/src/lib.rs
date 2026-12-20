@@ -60,6 +60,8 @@ pub enum Action {
     Mark(String),
     Clue(String),
     Profile(String),
+    BindProfile(String),
+    AutoSwitch(bool),
     AutoCheck(bool),
     Model(String),
     Reset,
@@ -104,10 +106,32 @@ pub struct Sensing {
     pub recent: Vec<PastEvent>,
 }
 
+/// Only the profile picker and local progress file carry character names.
+/// Never feed them into Sensing, event history or model prompts.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Eq)]
+pub struct Character {
+    pub name: String,
+    pub class: String,
+    pub level: u8,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Profile {
+    pub id: u16,
+    #[serde(flatten)]
+    pub character: Character,
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct Campaign {
-    pub profile: u8,
+    pub profile: u16,
+    pub profiles: Vec<Profile>,
+    pub candidates: Vec<Character>,
+    pub auto_switch: bool,
+    pub identity: String,
+    pub revision: u32,
+    pub locked: bool,
     pub auto_check: bool,
     pub save_error: bool,
     pub marks: std::collections::BTreeMap<String, String>,

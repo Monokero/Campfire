@@ -1,6 +1,6 @@
 #Requires -Version 7.2
 # Self-contained Win32 smoke test. No game, input injection, or desktop capture.
-param([string]$Bin = 'target/release', [string]$OutputDirectory = '', [switch]$AllMaps)
+param([string]$Bin = 'target/release', [string]$OutputDirectory = '', [switch]$AllMaps, [switch]$ProfilesOnly)
 $ErrorActionPreference = 'Stop'
 $fixture = Join-Path (Get-Location) ('.tools\checklist-qa-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($fixture)
@@ -135,6 +135,50 @@ try {
     Start-Sleep -Milliseconds 220
     if (!(Test-Height 1) -or ![ChecklistProbe]::NonActivating($window)) {throw 'Initial size/style'}
     if ([ChecklistProbe]::SendMessageW($window, 0x21, [IntPtr]::Zero, 0).ToInt64() -ne 3) {throw 'Expected MA_NOACTIVATE'}
+    if ($ProfilesOnly) {
+        # Keep the real pointer untouched. Only the hidden window of this
+        # private daemon receives the synthetic down/up pair.
+        function Add-ProfileLogin([string]$name) {
+            $tick = [Environment]::TickCount64
+            $prefix = "2026/12/19 11:22:05 $tick c0de0000 [INFO Client 123] "
+            $rows = @('Connected to example.invalid')
+            if ($name) { $rows += ": $name 被击败了。",": $name 被 虚拟首领 击败了。" }
+            $text = ($rows | ForEach-Object { $prefix + $_ + [Environment]::NewLine }) -join ''
+            [IO.File]::AppendAllText($log,$text)
+        }
+        function Get-ActiveProfile {
+            $campaign = (& $exe --status | ConvertFrom-Json).campaign
+            if ($campaign.identity -eq 'matched') { return $campaign.profiles[$campaign.profile - 1].name }
+        }
+        Add-ProfileLogin '虚构甲'
+        Wait-Check 'first actor' { (Get-ActiveProfile) -eq '虚构甲' }
+        Add-TestArea 'G2_4_1' '克斯'
+        Wait-Check 'actor one' { Test-Height 88 }
+        Save-Panel 'first'
+        Send-PanelEvent 0x201 80 45
+        Add-ProfileLogin '虚构乙'
+        Wait-Check 'second actor' { (Get-ActiveProfile) -eq '虚构乙' }
+        Wait-Check 'no stale panel' { Test-Height 1 }
+        Add-TestArea 'G2_4_1' '克斯'
+        Wait-Check 'actor two, same location' { Test-Height 88 }
+        Send-PanelEvent 0x202 80 45
+        Start-Sleep -Milliseconds 400
+        if ((Get-Marks).queen) { throw 'Stale release crossed characters' }
+        Send-RowClick 45
+        Wait-Check 'actor two accepted new click' { (Get-Marks).queen -eq 'done' }
+        Start-Sleep -Milliseconds 500
+        Save-Panel 'second'
+        Add-ProfileLogin ''
+        Wait-Check 'unconfirmed login' { (& $exe --status | ConvertFrom-Json).campaign.locked }
+        Add-TestArea 'G2_4_1' '克斯'
+        Start-Sleep -Milliseconds 650
+        if (!(Test-Height 1)) { throw 'Panel remained active without identity' }
+        Add-ProfileLogin '虚构甲'
+        Wait-Check 'back on first actor' { (Get-ActiveProfile) -eq '虚构甲' }
+        if ((Get-Marks).queen) { throw 'Marks bled into first actor' }
+        Write-Host 'PASS: hidden panel A down, switch to B, same-map B up rejected, fresh B click, identity lock and A recovery'
+        return
+    }
     Add-TestArea 'G2_4_1' '克斯'
     Wait-Check 'two pending' {Test-Height 88}
     Save-Panel 'two'

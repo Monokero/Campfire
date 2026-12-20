@@ -1,6 +1,42 @@
 .block.atlas-summary {
   gap: 10px;
 }
+.profile-entry {
+  max-width: 235px;
+  min-width: 0;
+  font-size: 13px;
+  padding: 4px 7px;
+  min-height: 30px;
+  justify-content: flex-start;
+}
+.atlas-summary .profile-entry { width: 100%; }
+.profile-entry > span, .profile-candidates span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: auto;
+}
+.profile-entry > svg { width: 15px; flex-shrink: 0; color: var(--muted); }
+.profile-entry small, .profile-candidates small { font-size: 12px; color: var(--muted); }
+.profile-entry [data-mode='waiting'] { color: var(--warm); }
+.profile-entry [data-mode='matched'] { color: var(--green); }
+.profile-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px; min-width: 0; }
+.profile-form label { display: grid; gap: 7px; color: var(--muted); font-size: 13px; }
+.profile-form select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  font: inherit;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.profile-form form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.profile-actor { overflow-wrap: anywhere; padding: 12px; background: var(--deep); border-radius: 8px; }
+.profile-candidates { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: 138px; overflow: auto; }
+.profile-candidates button { justify-content: flex-start; }
+.profile-candidates svg { color: var(--warm); flex-shrink: 0; }
 [data-priority='必拿'] { --priority: var(--warm); }
 [data-priority='推荐'] { --priority: var(--green); }
 [data-priority='可选'] { --priority: #96bbdf; }

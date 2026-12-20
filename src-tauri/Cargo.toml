@@ -12,6 +12,10 @@ tauri-build = { version = "2", features = [] }
 campfire-protocol.workspace = true
 tauri = { version = "2", features = [] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
+semver = "1"
+
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]

@@ -45,6 +45,7 @@ type Expand = (modal: Modal) => void
 function Reports({ s, send, open, hidden }: PaneProps & { open: Expand; hidden: boolean }) {
   const [draft, setDraft] = useState('')
   const [editing, edit] = useState(false)
+  useEffect(() => { setDraft(''); edit(false) }, [s.campaign.revision])
   const { status, lastLevel, events: count } = s.sensing
   const paused = status === 'paused'
   return (
@@ -134,6 +135,7 @@ function Reports({ s, send, open, hidden }: PaneProps & { open: Expand; hidden: 
 
 function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
   const [input, setInput] = useState('')
+  useEffect(() => { setInput('') }, [s.campaign.revision])
   const [ideas, setIdeas] = useState(false)
   const presets = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -384,6 +386,9 @@ function App() {
   const busy = useRef(false)
   const sequence = useRef<Promise<void>>(Promise.resolve())
   function request(type: Action | 'attach', value?: string) {
+    // Capture the rendered revision now, before a delayed dispatch or poll
+    // can switch to another player. An older core still uses legacy marks.
+    if (type === 'mark' && s?.campaign.revision) value = s.campaign.revision + ':' + value
     sequence.current = sequence.current.then(async () => {
       busy.current = true
       try {

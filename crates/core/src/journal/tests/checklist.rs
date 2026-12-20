@@ -196,7 +196,7 @@ fn linked_relic_counts_are_manual_and_never_auto_complete_the_altar() {
 #[test]
 fn persistence_is_shared_and_a_bad_save_is_never_overwritten() {
     let dir = profile_dir();
-    let path = dir.join("poe2-progress-v2.json");
+    let path = dir.join("poe2-progress-v3.json");
     let mut e = game();
     e.journal.attach_profiles(&dir);
     e.source("watching", 0);

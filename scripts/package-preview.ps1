@@ -6,7 +6,7 @@ if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Use Windows x64 Pow
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
-if ($version -cne '0.5.0-preview.3') { throw 'This launcher is specific to 0.5.0-preview.3.' }
+if ($version -cne '0.5.0-preview.4') { throw 'This launcher is specific to 0.5.0-preview.4.' }
 $label = "Campfire-$version"
 $out = Join-Path $root "release\$label"
 $zip = "$out.zip"

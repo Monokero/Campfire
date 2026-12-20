@@ -26,6 +26,67 @@ fn fresh() -> (Engine<Poe2>, Cursor) {
     e.source("watching", 0);
     (e, Cursor::default())
 }
+
+#[test]
+fn login_requires_fresh_proof_and_rebuilds_only_new_field_rows() {
+    let (mut e, mut c) = fresh();
+    let role = "虚拟旅人";
+    let r = e.update_ms(State, 0).campaign.revision;
+    e.update_ms(BindProfile(format!("{r}:{role}")), 0);
+    c.feed(entered(1, "G1_11", FIELD).as_bytes(), true, 1, &mut e, 1);
+    let token = e.checklist(1).unwrap().rows[0].token.clone();
+    let old = e.update_ms(Note("上局的约定".into()), 2);
+    let (tx, rx) = std::sync::mpsc::channel();
+    e.pending = Some(rx);
+    let rows = line(3, "Connected to example.invalid")
+        + &line(4, "Generating level 12 area \"G1_11\" with seed 42")
+        + &line(5, ": 当前聊天频道：1")
+        + &line(6, ": 当前交易频道：2")
+        + &line(7, "[LOADING SCREEN] (猎场) Duration = 1 seconds");
+    assert!(c.feed(rows.as_bytes(), true, 7, &mut e, 7));
+    assert!(tx.send("丢弃".into()).is_err());
+    let s = e.update_ms(State, 8);
+    assert!(s.campaign.locked && s.note.is_empty() && !s.thinking);
+    assert_eq!(s.sensing.area, FIELD);
+    assert_eq!(s.campaign.revision, old.campaign.revision + 1);
+    assert!(e.checklist(8).is_none());
+    let levels = line(9, ": 虚拟队友 进入了此区域。")
+        + &line(10, ": 虚拟队友（战士）目前等级： 14")
+        + &line(11, ": 虚拟旅人（游侠）目前等级： 13");
+    c.feed(levels.as_bytes(), true, 11, &mut e, 11);
+    let s = e.update_ms(State, 11);
+    assert_eq!(s.campaign.identity, "matched");
+    assert_eq!(s.campaign.candidates.len(), 1);
+    assert_eq!(s.campaign.profiles[0].character.level, 13);
+    assert_eq!(e.checklist(12).unwrap().area, FIELD);
+    assert!(!e.checklist_click(token, 12));
+    let old_click = format!("{}:crow:done", old.campaign.revision);
+    assert!(e.update_ms(Mark(old_click), 13).campaign.marks.is_empty());
+}
+
+#[test]
+fn channel_login_without_connection_and_explicit_confirmation() {
+    let (mut e, mut c) = fresh();
+    let r = e.update_ms(State, 0).campaign.revision;
+    e.update_ms(BindProfile(format!("{r}:示例角色")), 0);
+    let rows = line(1, "Generating level 12 area \"G1_11\" with seed 42")
+        + &line(2, ": 当前交易频道：2")
+        + &line(3, ": 当前聊天频道：1")
+        + &line(4, "[LOADING SCREEN] (猎场) Duration = 1 seconds");
+    c.feed(rows.as_bytes(), true, 4, &mut e, 4);
+    let s = e.update_ms(State, 5);
+    assert!(s.campaign.locked);
+    assert_eq!(s.campaign.revision, r + 2);
+    assert!(e.checklist(5).is_none());
+    let confirm = format!("{}:示例角色", s.campaign.revision);
+    let s = e.update_ms(BindProfile(confirm), 6);
+    assert!(!s.campaign.locked);
+    assert_eq!(e.checklist(6).unwrap().area, FIELD);
+    let peer = line(7, ": 示例角色 离开了此区域。");
+    c.feed(peer.as_bytes(), true, 7, &mut e, 7);
+    assert!(e.update_ms(State, 8).campaign.locked);
+    assert!(e.checklist(8).is_none());
+}
 fn alerts(s: &Snapshot) -> usize {
     s.history.iter().filter(|x| x.kind == "alert").count()
 }
@@ -119,9 +180,11 @@ fn no_retroactive_decisions_or_chat_leakage() {
     }
     let s = e.update(State, 12);
     assert_eq!((s.deaths, s.sensing.events, alerts(&s)), (0, 0, 0));
-    assert!(s.sensing.historical && s.sensing.last_level.starts_with("决斗者 13"));
+    assert!(s.sensing.historical && s.sensing.last_level.is_empty());
+    assert_eq!(s.campaign.candidates[0].level, 13);
+    assert!(s.campaign.profiles[0].character.name.is_empty());
     assert_eq!(s.sensing.area_level, 10);
-    let json = serde_json::to_string(&s).unwrap();
+    let json = serde_json::to_string(&(&s.sensing, &s.history, &s.trace)).unwrap();
     assert!(!json.contains("测试号") && !json.contains("私聊"));
     assert!(
         e.update(Say("我现在在哪？".into()), 14)
@@ -137,7 +200,7 @@ fn no_retroactive_decisions_or_chat_leakage() {
             .last()
             .unwrap()
             .text
-            .contains("13 级")
+            .contains("还没看到")
     );
 }
 
@@ -228,7 +291,12 @@ fn actor_filter_dedup_and_new_field() {
     }
     let s = e.update(State, 10);
     assert_eq!(s.deaths, 3);
-    assert!(!serde_json::to_string(&s).unwrap().contains("示例"));
+    assert_eq!(s.campaign.profiles[0].character.name, "示例");
+    assert!(
+        !serde_json::to_string(&(&s.sensing, &s.history, &s.trace))
+            .unwrap()
+            .contains("示例")
+    );
     c.feed(
         entered(12000, "G1_town", TOWN).as_bytes(),
         true,

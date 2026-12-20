@@ -31,15 +31,18 @@ export type Action =
   | 'clue'
   | 'mark'
   | 'profile'
+  | 'auto_switch'
+  | 'bind_profile'
   | 'auto_check'
   | 'model'
 export type Line = { at: number; kind: 'coach' | 'user' | 'alert' | 'event' | 'evidence'; text: string }
 export type PriorityPrefs = { recommended: boolean; optional: boolean; exploration: boolean }
+export type Character = { name: string; class: string; level: number }
 export type Session = {
   update?: string
   overlay?: {
     enabled: boolean
-    reason: 'off' | 'unavailable' | 'paused' | 'waiting' | 'loading' | 'town' | 'empty' | 'ready' | 'undo' | 'filtered'
+    reason: 'off' | 'unavailable' | 'paused' | 'waiting' | 'loading' | 'town' | 'empty' | 'ready' | 'undo' | 'filtered' | 'identity'
     pending: number
     priorities?: PriorityPrefs
     filtered?: number
@@ -48,6 +51,12 @@ export type Session = {
   } | null
   campaign: {
     profile: number
+    profiles?: (Character & { id: number })[]
+    candidates?: Character[]
+    autoSwitch: boolean
+    identity: 'manual' | 'waiting' | 'matched'
+    revision: number
+    locked: boolean
     autoCheck: boolean
     saveError: boolean
     marks: Record<string, 'done' | 'pending' | 'skipped' | undefined>
@@ -95,7 +104,7 @@ export const dispatch = (type: Action, value?: string) =>
     action:
       value === undefined
         ? { type }
-        : { type, value: ['voice', 'watch', 'auto_check', 'overlay', 'overlay_demo'].includes(type) ? value === 'on' : value },
+        : { type, value: ['voice', 'watch', 'auto_check', 'auto_switch', 'overlay', 'overlay_demo'].includes(type) ? value === 'on' : value },
   })
 export const clock = (secs: number) =>
   [Math.floor(secs / 60), secs % 60].map((n) => String(n).padStart(2, '0')).join(':')

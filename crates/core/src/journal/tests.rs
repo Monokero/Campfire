@@ -23,7 +23,7 @@ fn visit(e: &mut Engine<Poe2>, id: &str, name: &str, t: u64, live: bool) {
             "2026/12/20 02:00:01 21123 abc12 [INFO Client 6] [LOADING SCREEN] ({name}) Duration = 1.1 seconds"
         ),
     ] {
-        let ev = d.parse(&s).unwrap();
+        let ev = d.parse(&s, None).unwrap();
         e.observe(ev.signal, live, t * 1000);
     }
 }
@@ -259,7 +259,7 @@ fn hunting_questions_resolve_gems_by_name_level_or_kind_without_guessing() {
 #[test]
 fn only_explicit_marks_persist_between_processes_and_slots_are_isolated() {
     let dir = profile_dir();
-    let path = dir.join("poe2-progress-v2.json");
+    let path = dir.join("poe2-progress-v3.json");
     let mut e = game();
     e.journal.attach_profiles(&dir);
     visit(&mut e, "G1_2", "克里费尔", 0, true);
@@ -289,7 +289,7 @@ fn only_explicit_marks_persist_between_processes_and_slots_are_isolated() {
 fn newer_marks_fork_all_profiles_only_on_change_and_leave_legacy_bytes_untouched() {
     let dir = profile_dir();
     let legacy = dir.join("poe2-progress-v1.json");
-    let current = dir.join("poe2-progress-v2.json");
+    let current = dir.join("poe2-progress-v3.json");
     let data = br#"{"profile":2,"auto_check":false,"slots":[{"crow":"done"},{"well":"pending"},{"vows":"skipped"}]}"#;
     fs::write(&legacy, data).unwrap();
     let mut e = game();

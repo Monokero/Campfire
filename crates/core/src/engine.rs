@@ -1,3 +1,4 @@
+use crate::journal::Recognition;
 use campfire_protocol::{Action, Entry, Sensing, Snapshot};
 
 /// Normalized evidence from an adapter. Historical signals may update labels but never arm timers.
@@ -13,10 +14,12 @@ pub enum Signal {
         at: String,
     },
     Down {
-        matched: bool,
+        name: String,
+        pair: bool,
     },
+    Peer(String),
     Rank {
-        changed: bool,
+        actor: campfire_protocol::Character,
         description: String,
     },
     Fact {
@@ -146,6 +149,9 @@ impl<A: Adapter> Engine<A> {
         }
         if log.loading {
             return ("loading", 0, 0);
+        }
+        if self.journal.locked() {
+            return ("identity", 0, 0);
         }
         if matches!(self.location, Place::Town(_)) && self.automatic_place {
             return ("town", 0, 0);
@@ -281,11 +287,73 @@ impl<A: Adapter> Engine<A> {
         self.sensing.loading = false;
         self.sensing.historical = false;
     }
+
+    /// Discard the previous player's short-lived context. Keep user choices
+    /// such as muted, quiet time, model and the global interruption budget.
+    fn clear_player(&mut self) {
+        self.journal.reset();
+        self.pending = None;
+        self.speech = None;
+        self.note.clear();
+        self.location = Place::Unknown;
+        self.automatic_place = false;
+        self.town_used = false;
+        self.reward = Reward::Unsure;
+        self.reward_sent = false;
+        self.last_tick = None;
+        self.clear_zone();
+        self.forget_area();
+        self.sensing.last_level.clear();
+        self.sensing.manual = false;
+        self.sensing.recent.clear();
+        self.history.clear();
+        self.trace.clear();
+        self.topic = Topic::Reward;
+        self.level = 0;
+        self.welcome();
+    }
+
+    /// A live field entered *after* an identity boundary never had any
+    /// clickable rows. On confirmation, build new rows from the target
+    /// profile, without copying old tokens, deadlines or town triggers.
+    fn confirmed(&mut self, was_locked: bool, t: u64) {
+        let field = if was_locked && self.live_field() {
+            self.last_field.take().map(|id| {
+                (
+                    id,
+                    std::mem::take(&mut self.sensing.area),
+                    std::mem::take(&mut self.sensing.area_at),
+                    self.sensing.area_level,
+                )
+            })
+        } else {
+            None
+        };
+        self.clear_player();
+        if let Some((id, area, at, level)) = field {
+            self.journal.visit(&id, &area, false, true, t);
+            self.sensing.area = area;
+            self.sensing.area_at = at;
+            self.sensing.area_level = level;
+            self.last_field = Some(id);
+            self.automatic_place = true;
+            self.in_field = true;
+            self.location = Place::Field;
+        }
+    }
+
     pub fn source(&mut self, status: &str, now: u64) -> bool {
         if self.sensing.status == status {
             return false;
         }
         let changed = !self.sensing.status.is_empty();
+        let reset = changed && !self.journal.name().is_empty();
+        if changed {
+            self.journal.session_boundary();
+            if reset {
+                self.clear_player();
+            }
+        }
         self.sensing.status = status.into();
         self.journal.clear_route();
         self.sensing.recent.clear();
@@ -307,7 +375,7 @@ impl<A: Adapter> Engine<A> {
             self.automatic_place = false;
             return true;
         }
-        false
+        reset
     }
 
     /// A bounded, read-only recap, separate from the active session's trace.
@@ -320,7 +388,7 @@ impl<A: Adapter> Engine<A> {
             }
             Signal::Zone { name, .. } => format!("进入{name}"),
             Signal::Fact { text, .. } => text.clone(),
-            Signal::Down { .. } => "阵亡记录".to_string(),
+            Signal::Down { pair: false, .. } => "阵亡记录".to_string(),
             Signal::Rank { description, .. } => description
                 .split(" · ")
                 .next()
@@ -340,10 +408,7 @@ impl<A: Adapter> Engine<A> {
     pub fn observe(&mut self, signal: Signal, live: bool, now: u64) -> bool {
         use Signal::*;
         let t = now - self.since;
-        let movement = matches!(
-            signal,
-            Session | Travel | Uncertain | Zone { .. } | Down { matched: true }
-        );
+        let movement = matches!(signal, Session | Travel | Uncertain | Zone { .. });
         let interrupt = movement && (live || self.automatic_place);
         if interrupt {
             self.speech = None;
@@ -358,7 +423,12 @@ impl<A: Adapter> Engine<A> {
         if live && matches!(signal, Session | Zone { .. }) {
             self.sensing.recent.clear();
         }
-        if live && !matches!(signal, Travel | Session | Uncertain) {
+        if live
+            && !matches!(
+                signal,
+                Travel | Session | Uncertain | Down { pair: true, .. } | Peer(_)
+            )
+        {
             self.sensing.events += 1;
         }
         match signal {
@@ -367,8 +437,12 @@ impl<A: Adapter> Engine<A> {
                 if !matches!(signal, Travel) {
                     self.journal.clear_route();
                 }
-                if live && matches!(signal, Session) {
-                    self.journal.reset()
+                if matches!(signal, Session) {
+                    self.journal.session_boundary();
+                    self.sensing.last_level.clear();
+                    if live {
+                        self.clear_player();
+                    }
                 }
                 let moving = matches!(signal, Travel);
                 let starting = moving && !self.sensing.loading;
@@ -420,29 +494,47 @@ impl<A: Adapter> Engine<A> {
                     self.mark(t, &format!("日志 · {name} · {level} 级区域 · {effect}"));
                 }
             }
-            Rank {
-                description,
-                changed,
-            } => {
+            Rank { description, actor } => {
+                let was_locked = self.journal.locked();
+                let result = self.journal.recognize(actor, live, false);
+                if matches!(result, Recognition::Unknown) {
+                    return false;
+                }
+                let changed = matches!(result, Recognition::Changed);
                 if changed {
-                    self.journal.reset();
-                    self.deaths.clear();
-                    self.review_sent = false;
+                    self.confirmed(was_locked, t);
+                    self.mark(t, "已自动识别角色");
                 }
-                if live {
-                    self.mark(t, &format!("日志 · 升级 · {description}"))
-                }
+                self.mark(t, &format!("日志 · 升级 · {description}"));
                 self.sensing.last_level = description;
+                return changed;
             }
-            Down { matched } if live => {
-                if !matched {
-                    self.mark(t, "日志 · 阵亡角色待确认，若是你可点「我阵亡了」");
-                } else if self.in_field && self.last_field.is_some() {
+            Peer(name) => {
+                if self.journal.peer(name) {
+                    self.clear_player();
+                    self.mark(t, "检测到队友同名 · 请核对角色档案");
+                    return true;
+                }
+            }
+            Down { name, pair: true } => {
+                let was_locked = self.journal.locked();
+                match self.journal.down(&name, live) {
+                    Recognition::Unknown => return false,
+                    Recognition::Changed => {
+                        self.confirmed(was_locked, t);
+                        self.mark(t, "已自动识别角色");
+                    }
+                    Recognition::Same => {}
+                }
+                self.speech = None;
+                self.pending = None;
+                if self.in_field && self.last_field.is_some() {
                     self.location = Place::Field;
                     self.death(t, "日志 · 记录一次阵亡")
                 } else {
                     self.mark(t, "日志 · 阵亡，区域不明，未计入复盘");
                 }
+                return true;
             }
             Fact { text, .. } if live => self.mark(t, &format!("日志 · {text}")),
             _ => {}
@@ -727,7 +819,11 @@ impl<A: Adapter> Engine<A> {
                         Skip => "skipped",
                         _ => "unsure",
                     };
-                    Mark(format!("{}:{status}", self.journal.focus))
+                    Mark(format!(
+                        "{}:{}:{status}",
+                        self.journal.revision(),
+                        self.journal.focus
+                    ))
                 } else {
                     parsed
                 }
@@ -779,7 +875,7 @@ impl<A: Adapter> Engine<A> {
             State | Stop | Watch(_) | CheckUpdate | InstallUpdate(_) | Overlay(_)
             | OverlayDemo(_) | OverlayPriority(_) => {}
             Mark(value) => {
-                if let Some((key, status)) = value.split_once(':')
+                if let Some((key, status)) = self.journal.scoped_mark(&value)
                     && let Some(text) = self.journal.mark(key, status, t)
                 {
                     self.mark(t, &text);
@@ -799,8 +895,28 @@ impl<A: Adapter> Engine<A> {
             }
             Profile(slot) => {
                 if let Some(text) = self.journal.profile(&slot) {
+                    self.clear_player();
                     self.mark(t, &text);
-                    self.level = 0;
+                }
+            }
+            BindProfile(input) => {
+                let was_locked = self.journal.locked();
+                if let Some(message) = self.journal.bind(&input) {
+                    self.confirmed(was_locked && !self.journal.name().is_empty(), t);
+                    self.mark(t, message);
+                }
+            }
+            AutoSwitch(on) => {
+                if self.journal.auto_switch(on) {
+                    self.clear_player();
+                    self.mark(
+                        t,
+                        if on {
+                            "自动切档 · 等待角色信息"
+                        } else {
+                            "已固定当前档案"
+                        },
+                    );
                 }
             }
             AutoCheck(on) => {
@@ -836,6 +952,7 @@ impl<A: Adapter> Engine<A> {
                 );
             }
             Reset => {
+                self.journal.session_boundary();
                 self.journal.reset();
                 self.sensing = Sensing {
                     status: self.sensing.status.clone(),

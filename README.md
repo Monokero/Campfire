@@ -1,6 +1,6 @@
 # 篝火 Campfire
 
-Windows x64 桌面预览版 0.5.0-preview.3。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.4。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
 **[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
 
@@ -30,6 +30,10 @@ Windows x64 桌面预览版 0.5.0-preview.3。第一款游戏适配器是《流�
 
 ## 系统托盘
 
+从 preview.4 起，完整包的 `campfire.exe` 把预览版放到 `%LOCALAPPDATA%\Campfire\app-preview`，稳定版使用独立的 `app` 目录。下次解压到其他地方也从固定目录启动，旧入口不会降级新版。替换前请完全退出篝火。直接运行开发目录或单独复制后台程序不会走此入口。
+
+首次迁移后 Windows 可能需要重新拖一次图标。后续同一安装目录沿用同一图标 GUID，演示与测试身份独立。篝火不改 Windows 固定偏好。未签名程序的 GUID 受[可执行文件路径限制](https://learn.microsoft.com/windows/win32/api/shellapi/ns-shellapi-notifyicondataw#troubleshooting)，请勿手动移动固定目录。
+
 启动后在 Windows 任务栏右下角找橙色篝火图标，也可以展开「∧」查看。左键打开或唤回工作台，右键可静音、恢复主动提醒或完全退出。关闭工作台后图标保留，后台按当前设置继续运行。完全退出会结束本局，已勾选的地图进度仍保存在本机。
 
 ## 地图知识与遗漏核对
@@ -47,7 +51,13 @@ Windows x64 桌面预览版 0.5.0-preview.3。第一款游戏适配器是《流�
 
 data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-doc.cjs 生成手册，并重新编译 Rust 和前端。crates/core/src/journal.rs 处理匹配、进度、候选和引导。src/Atlas.tsx 提供清单。地图名和区域代码都匹配才能建立本局访问记录，点数和击败日志一律不推定奖励状态。
 
-玩家选择三个本机档案之一，切角色后请手动换档。进度保存在 `%LOCALAPPDATA%\Campfire\v1`。仅当 `poe2-progress-v2.json` 不存在时，新版才从 `poe2-progress-v1.json` 读取三份档案、当前档案编号和自动核对开关。首次有效修改并保存后创建 v2，旧文件保留。回退旧版仍读写 v1，两份进度不会相互合并。
+### 角色档案
+
+点左栏「地图清单」下的名字或档案编号，也可在「全部 50 图」右上角进入。先选有进度的旧档，点近期记录里的角色或手填全名关联。手选会固定当前档案，点「我在玩这个角色」即可确认并恢复自动识别。没有候选也可以新建空档。「解除关联」保留本档勾选。切换后会清掉之前的对话、约定和旧地图，等下次进图再显示浮窗。
+
+默认自动切换。重启或登录后，已关联的档案先显示「待确认」，暂停勾选，防止写错角色。已关联名字的新升级记录可触发切档。陌生升级只列为候选。同一角色紧邻的阵亡和击败详情可自动关联空档，没有空档会另建。上述规则来自本机国服样本，客户端没有提供可靠的当前角色 ID。队友进出记录用于排除他人，组队、改名或重用同名角色时请核对。
+
+档案保存在 `%LOCALAPPDATA%\Campfire\v1\poe2-progress-v3.json`。若不存在，按 v2、v1 顺序读取旧版三份档案及设置，第一次有效修改才写 v3。旧档保留。回退旧版后两边进度独立，不能自动合并。
 
 浮窗类别偏好单独保存在 `checklist-priorities-v1.json`。进度文件不可读时，原文件保留并提示保存失败。新一局或退出不清除勾选，选择「待核对」可撤销单项记录。测试会话用 `CAMPFIRE_DATA_DIR` 隔离。
 
@@ -57,11 +67,11 @@ data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-
 
 启动时最多检查最后 512 KiB。右侧单列监听前最近 4 条摘要，不加入本局计数。切图自动撤销播报，只有加载完成的克里费尔营地、阿杜拉的商队与众神高原能触发自动回城。确认满 8 秒才检查约定、手动奖励提醒、同区多次阵亡和地图核对。其余区域一律不作安全区。手动报点可补充或覆盖位置，后续新切图会恢复自动感知。
 
-日志里角色名仅在解析时比较，使用随机化的临时指纹关联同一客户端的升级与阵亡。缺少对应升级记录时只记一次待核对事件，玩家可以手动补记。日志无法可靠确定当前角色、战斗状态和永久奖励进度。输入「我在哪」「我几级了」或「刚才发生了什么」可本地回看。聊天、原文、服务器地址、角色名不会出现在日志摘要或发送给模型。只主动向本机模型分享已选用的普通对话和阵亡次数。
+角色名、职业与等级仅用于本机档案和界面，未关联候选只在内存保留。聊天、日志原文、服务器地址和日志里的角色名不会进入对话、日志摘要、更新或模型请求。选择本机模型后只分享普通对话和阵亡次数。自动阵亡统计仅采纳匹配当前角色的成对记录，也可点「我阵亡了」补记。输入「我在哪」「我几级了」或「刚才发生了什么」可本地回看。
 
 ## 开始
 
-打开本地预览目录 `release/Campfire-0.5.0-preview.3` 中的 `campfire.exe`，保留同目录所有文件。关闭窗口只关前端。用右上角电源按钮或托盘菜单完全退出。预览包未签名，不安装系统服务，不设置自启动。
+打开本地预览目录 `release/Campfire-0.5.0-preview.4` 中的 `campfire.exe`，保留同目录所有文件。关闭窗口只关前端。用右上角电源按钮或托盘菜单完全退出。预览包未签名，不安装系统服务，不设置自启动。
 
 | 路径 | 职责 |
 |---|---|
@@ -100,7 +110,7 @@ pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 pwsh -NoProfile -File scripts/package-preview.ps1
 ```
 
-打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.3` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项默认目标、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
+打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.4` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项默认目标、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
 
 ### 其他检查
 

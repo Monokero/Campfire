@@ -26,6 +26,8 @@ function describe(overlay: Overlay, log: Session['sensing']) {
       return '正在切换区域，进入新地图后会重新核对。'
     case 'paused':
       return '日志监听已暂停。恢复监听并重新进图后显示。'
+    case 'identity':
+      return '还没确认本局角色。请在「地图清单」点角色名，确认后再勾选。'
     case 'unavailable':
       return '浮窗启动失败，请完全退出篝火后重试。'
     case 'off':

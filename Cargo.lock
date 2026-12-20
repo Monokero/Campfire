@@ -215,21 +215,24 @@ dependencies = [
 
 [[package]]
 name = "campfire"
-version = "0.5.0-preview.3"
+version = "0.5.0-preview.4"
 dependencies = [
  "campfire-protocol",
+ "semver",
  "tauri",
  "tauri-build",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "campfire-core"
-version = "0.5.0-preview.3"
+version = "0.5.0-preview.4"
 dependencies = [
  "campfire-protocol",
  "getrandom 0.3.4",
  "serde",
  "serde_json",
+ "sha2",
  "tauri-winres",
  "tray-icon",
  "windows",
@@ -238,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "campfire-protocol"
-version = "0.5.0-preview.3"
+version = "0.5.0-preview.4"
 dependencies = [
  "serde",
  "serde_json",

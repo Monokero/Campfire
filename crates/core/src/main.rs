@@ -210,6 +210,13 @@ fn main() -> io::Result<()> {
             ));
         }
     };
-    println!("{}", serde_json::to_string(&invoke(action)?)?);
+    let mut snapshot = invoke(action)?;
+    // Real-profile CLI diagnostics remain shareable without printing names.
+    // Isolated QA uses the CLI as the Tauri bridge with synthetic data only.
+    if std::env::var_os("CAMPFIRE_DATA_DIR").is_none() {
+        snapshot.campaign.profiles.clear();
+        snapshot.campaign.candidates.clear();
+    }
+    println!("{}", serde_json::to_string(&snapshot)?);
     Ok(())
 }

@@ -104,6 +104,25 @@ fn labels(muted: bool) -> (&'static str, &'static str) {
     }
 }
 
+// Unsigned binaries cannot reuse a notification GUID across executable paths.
+// Use a version-independent UUIDv8 per canonical path and role. Explorer can
+// keep promotion for an in-place update; a parallel copy never claims it.
+fn identity(exe: &std::path::Path, role: &str) -> u128 {
+    use sha2::{Digest, Sha256};
+    use std::os::windows::ffi::OsStrExt;
+    let mut hash = Sha256::new();
+    hash.update(b"Campfire/Windows/Tray/v1\0");
+    hash.update(role.as_bytes());
+    hash.update([0]);
+    for c in exe.as_os_str().to_ascii_lowercase().encode_wide() {
+        hash.update(c.to_le_bytes());
+    }
+    let mut bytes: [u8; 16] = hash.finalize()[..16].try_into().unwrap();
+    bytes[6] = (bytes[6] & 0x0f) | 0x80;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    u128::from_be_bytes(bytes)
+}
+
 fn run(ready: Sender<u32>, mut muted: bool, demo: bool) -> Result<(), Box<dyn std::error::Error>> {
     let title = if demo {
         "清单演示 · 独立档案"
@@ -133,7 +152,16 @@ fn run(ready: Sender<u32>, mut muted: bool, demo: bool) -> Result<(), Box<dyn st
     } else {
         Menu::with_items(&[&show, &toggle, &PredefinedMenuItem::separator(), &exit])?
     };
+    let exe = env::current_exe()?.canonicalize()?;
+    let role = if demo {
+        "demo"
+    } else if env::var_os("CAMPFIRE_DATA_DIR").is_some() {
+        "isolated"
+    } else {
+        "main"
+    };
     let tray = TrayIconBuilder::new()
+        .with_guid(identity(&exe, role))
         .with_tooltip(tooltip(muted))
         .with_icon(Icon::from_resource(ICON_ID, Some((32, 32)))?)
         .with_menu_on_left_click(demo)
@@ -193,4 +221,21 @@ fn run(ready: Sender<u32>, mut muted: bool, demo: bool) -> Result<(), Box<dyn st
         }
     }
     Ok(())
+}
+
+#[test]
+fn stable_per_install_and_role() {
+    use std::path::Path;
+    let here = Path::new(r"C:\Apps\Campfire\campfire-core.exe");
+    let guid = identity(here, "main");
+    assert_eq!(
+        guid,
+        identity(Path::new(r"c:\apps\campfire\CAMPFIRE-CORE.EXE"), "main")
+    );
+    assert_ne!(
+        guid,
+        identity(Path::new(r"D:\backup\campfire-core.exe"), "main")
+    );
+    assert_ne!(guid, identity(here, "demo"));
+    assert_ne!(guid, identity(here, "isolated"));
 }
