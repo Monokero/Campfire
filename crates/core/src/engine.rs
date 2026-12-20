@@ -133,6 +133,33 @@ impl<A: Adapter> Engine<A> {
         self.journal.checklist(now)
     }
 
+    /// The coaching window for a town arrival expires after 60 seconds, but
+    /// the player is still in town. Don't use the time-limited UI location.
+    #[cfg(windows)]
+    pub fn checklist_summary(&self, now: u64) -> (&'static str, usize) {
+        let log = &self.sensing;
+        if log.status == "paused" {
+            return ("paused", 0);
+        }
+        if log.status != "watching" || log.historical || log.manual {
+            return ("waiting", 0);
+        }
+        if log.loading {
+            return ("loading", 0);
+        }
+        if matches!(self.location, Place::Town(_)) && self.automatic_place {
+            return ("town", 0);
+        }
+        if !self.live_field() || !self.journal.current_area_is(&log.area) {
+            return ("waiting", 0);
+        }
+        let Some(map) = self.checklist(now) else {
+            return ("empty", 0);
+        };
+        let pending = map.rows.iter().filter(|r| !r.done).count();
+        (if pending == 0 { "undo" } else { "ready" }, pending)
+    }
+
     // Local UI only. Do not route these clicks through conversation actions
     // that cancel inference, stop speech, or switch the coaching topic.
     pub fn checklist_click(&mut self, token: crate::journal::ChecklistToken, now: u64) -> bool {
@@ -740,7 +767,8 @@ impl<A: Adapter> Engine<A> {
             self.sensing.loading = false;
         }
         match action {
-            State | Stop | Watch(_) | CheckUpdate | InstallUpdate(_) => {}
+            State | Stop | Watch(_) | CheckUpdate | InstallUpdate(_) | Overlay(_)
+            | OverlayDemo(_) => {}
             Mark(value) => {
                 if let Some((key, status)) = value.split_once(':')
                     && let Some(text) = self.journal.mark(key, status, t)
@@ -906,6 +934,7 @@ impl<A: Adapter> Engine<A> {
         self.tick_ms(now);
         let (decision, reason, waiting) = self.decision(t);
         Snapshot {
+            overlay: None,
             update: String::new(),
             campaign: self.journal.snapshot(t),
             sensing: self.sensing.clone(),

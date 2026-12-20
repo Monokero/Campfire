@@ -25,6 +25,8 @@ export type Action =
   | 'say'
   | 'voice'
   | 'watch'
+  | 'overlay'
+  | 'overlay_demo'
   | 'clue'
   | 'mark'
   | 'profile'
@@ -33,6 +35,13 @@ export type Action =
 export type Line = { at: number; kind: 'coach' | 'user' | 'alert' | 'event' | 'evidence'; text: string }
 export type Session = {
   update?: string
+  overlay?: {
+    enabled: boolean
+    reason: 'off' | 'unavailable' | 'paused' | 'waiting' | 'loading' | 'town' | 'empty' | 'ready' | 'undo'
+    pending: number
+    demo: 'off' | 'starting' | 'on' | 'stopping' | 'missing' | 'failed'
+    saveError: boolean
+  } | null
   campaign: {
     profile: number
     autoCheck: boolean
@@ -81,7 +90,7 @@ export const dispatch = (type: Action, value?: string) =>
     action:
       value === undefined
         ? { type }
-        : { type, value: ['voice', 'watch', 'auto_check'].includes(type) ? value === 'on' : value },
+        : { type, value: ['voice', 'watch', 'auto_check', 'overlay', 'overlay_demo'].includes(type) ? value === 'on' : value },
   })
 export const clock = (secs: number) =>
   [Math.floor(secs / 60), secs % 60].map((n) => String(n).padStart(2, '0')).join(':')

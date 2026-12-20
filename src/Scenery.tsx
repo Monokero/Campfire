@@ -28,7 +28,7 @@ function trees(start: number, end: number, base: number, slope: number, seed: nu
 }
 function Scene({ town }: { town: boolean }) {
   return (
-    <svg viewBox="0 0 700 180" aria-hidden="true" preserveAspectRatio="xMidYMid slice" className="scene">
+    <svg viewBox="0 0 810 180" aria-hidden="true" className="scene">
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2=".12" y2="1">
           <stop stopColor="#17222e" />
@@ -49,10 +49,10 @@ function Scene({ town }: { town: boolean }) {
           <path d="M0-100L-9-69L-5-71L-14-49L-8-51L-20-24L-10-28L-23-5L-2-9L-2 0H2L2-9L23-5L11-28L18-25L7-52L14-49L5-72L9-70Z" />
         </g>
       </defs>
-      <path fill="url(#sky)" d="M0 0H700V180H0Z" />
+      <path fill="url(#sky)" d="M0 0H810V180H0Z" />
       <circle fill="#ffe1b3" cx="539" cy="58" r="29" />
       <path
-        d="M0 105L143 40L241 103L323 35L368 76L403 56L423 69L460 34L482 56L500 60L524 84L551 74L568 82L609 45L649 90L700 67V180H0Z"
+        d="M0 105L143 40L241 103L323 35L368 76L403 56L423 69L460 34L482 56L500 60L524 84L551 74L568 82L609 45L649 90L700 67L730 78L805 14L810 18V180H0Z"
         fill="#475361"
       />
       <path
@@ -61,20 +61,21 @@ function Scene({ town }: { town: boolean }) {
         opacity=".6"
       />
       <path
-        d="M0 120L254 70L295 93L338 83L419 110L451 99L502 115L566 96L626 72L700 88V180H0Z"
+        d="M0 120L254 70L295 93L338 83L419 110L451 99L502 115L566 96L626 72L700 88L810 51V180H0Z"
         fill="#2d3b48"
       />
       <g fill="#23323c">
         {trees(216, 500, 99, 38, 21, 56)}
         {trees(482, 715, 134, -49, 21, 45)}
       </g>
-      <path fill="#1f2c35" d="M0 106L205 93L490 132L700 80V180H0Z" />
+      <path fill="#1f2c35" d="M0 106L205 93L490 132L700 80L810 58V180H0Z" />
       <g fill="#142027">
         {trees(304, 462, 128, 30, 7, 25)}
         {trees(571, 716, 137, -52, 9, 21)}
+        {trees(700, 820, 90, -26, 19, 28)}
         <use href="#pine" transform="translate(639 133) scale(1.24)" />
       </g>
-      <path fill="#11191e" d="M0 117Q278 108 425 139T579 133L700 94V180H0Z" />
+      <path fill="#11191e" d="M0 117Q278 108 425 139T579 133L700 94L810 62V180H0Z" />
       <path fill="#11191e" d="M414 146L452 96L498 148Z" />
       <path fill="#543c32" d="M452 96L494 116L512 145L480 142Z" />
       <path fill="#a66139" d="M453 102L478 143L456 140Z" />
@@ -101,7 +102,7 @@ function Scene({ town }: { town: boolean }) {
           <circle key={x} cx={x} cy={y} r="1.15" />
         ))}
       </g>
-      <path fill="url(#fade)" d="M0 0H700V180H0Z" />
+      <path fill="url(#fade)" d="M0 0H810V180H0Z" />
     </svg>
   )
 }

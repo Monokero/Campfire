@@ -66,6 +66,11 @@ impl ActiveRows {
 }
 
 impl Journal {
+    #[cfg(windows)]
+    pub fn current_area_is(&self, area: &str) -> bool {
+        !area.is_empty() && self.area == area
+    }
+
     pub fn invalidate_checklist(&mut self) {
         // Clearing the route, switching profiles and resetting the session
         // invalidate all rows; the serial survives even a same-map re-entry.

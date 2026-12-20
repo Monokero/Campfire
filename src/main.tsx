@@ -2,42 +2,19 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { version } from '../package.json'
 import {
-  ArrowUp,
-  BadgeCheck,
-  Bell,
-  BellOff,
-  BookOpen,
-  Brain,
-  Check,
-  ChevronRight,
-  CircleHelp,
-  Clock3,
-  Compass,
-  Flame,
-  Footprints,
-  Gift,
-  Hourglass,
-  House,
-  Map,
-  MessageCircle,
-  Moon,
-  NotebookPen,
-  Radio,
-  Power,
-  RefreshCcw,
-  RotateCcw,
-  Volume2,
-  VolumeX,
-  Skull,
-  Sparkles,
-  Trash2,
-  Settings2,
+  ArrowUp, Bell, BellOff, BookOpen, Brain, Check, ChevronDown, CircleHelp, Clock3, Flame,
+  Footprints, Gift, History, Hourglass, House, Map, MessageCircle, Moon, NotebookPen, PanelLeft,
+  PanelRight, Pause, Pencil, Pin, Play, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
+  Sparkles, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { attach, clock, dispatch, type Action, type Session } from './api'
 import Scenery from './Scenery'
-import { MapSummary, MapReason } from './Atlas'
+import { Atlas, MapSummary, MapReason } from './Atlas'
+import { Dialog, IconButton } from './Controls'
+import { OverlayPanel } from './OverlayPanel'
 import './theme.css'
 
+type Modal = 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay'
 type Send = (type: Action, value?: string) => void
 const locations = { town: '回到城镇', field: '野外探索', unknown: '等你报点' }
 const sources = {
@@ -62,151 +39,123 @@ const events = [
   ['death', '我阵亡了', Skull],
 ] as const
 
-function Reports({ s, send }: { s: Session; send: Send }) {
+type PaneProps = { s: Session; send: Send }
+type Expand = (modal: Modal) => void
+
+function Reports({ s, send, open, hidden }: PaneProps & { open: Expand; hidden: boolean }) {
   const [draft, setDraft] = useState('')
   const [editing, edit] = useState(false)
   const { status, lastLevel, events: count } = s.sensing
   const paused = status === 'paused'
   return (
-    <aside className="left">
-      <div className="block">
-        <div className="row">
-          <h2>
-            <Compass />
-            冒险感知
-          </h2>
+    <aside className="left" id="explorer" aria-label="冒险与地图" hidden={hidden}>
+      <MapSummary s={s} send={send} browse={() => open('atlas')} />
+      <div className="block tasks">
+        <details className="promise">
+          <summary><NotebookPen />回城约定{s.note && <i />}<ChevronDown /></summary>
+          {!s.note || editing ? (
+            <form onSubmit={(e) => {
+              e.preventDefault()
+              if (!draft.trim()) return
+              send('note', draft)
+              setDraft('')
+              edit(false)
+            }}>
+              <textarea
+                value={draft}
+                maxLength={80}
+                aria-label="回城约定"
+                placeholder="比如，整理仓库里的戒指"
+                rows={2}
+                onChange={(e) => setDraft(e.target.value)}
+              />
+              <div className="buttons">
+                <button type="submit" className="save" disabled={!draft.trim()}><Check />记下约定</button>
+                {editing && <IconButton label="取消" onClick={() => { edit(false); setDraft('') }}><X /></IconButton>}
+              </div>
+            </form>
+          ) : (
+            <div className="saved">
+              <p>{s.note}</p>
+              <div className="buttons">
+                <IconButton label="修改" tip="修改约定" onClick={() => { setDraft(s.note); edit(true) }}><Pencil /></IconButton>
+                <IconButton label="取消约定" onClick={() => send('note', '')}><Trash2 /></IconButton>
+              </div>
+            </div>
+          )}
+        </details>
+        <details className="fallback">
+          <summary><Gift />手动奖励提醒{s.reward === 'pending' && <i />}<ChevronDown /></summary>
+          <div className="reward-grid">
+            {rewardOptions.map(([key, label, cmd]) => (
+              <button key={key} aria-pressed={key === s.reward} onClick={() => send(cmd)}>{label}</button>
+            ))}
+          </div>
+          <p className="subtle">
+            {{pending: '已记下，回城时再核对。', unsure: '确认没领后才会主动提醒。', done: '已划掉，不再提醒。', skipped: '已经跳过，随时可以改。'}[s.reward]}
+          </p>
+        </details>
+        <details className="reports">
+          <summary><Footprints />手动报点<ChevronDown /></summary>
+          <div className="buttons">
+            {events.map(([cmd, label, Icon]) => (
+              <IconButton
+                key={cmd}
+                label={label}
+                aria-pressed={(cmd === 'explore' && s.location === 'field') || (cmd === 'town' && s.location === 'town')}
+                onClick={() => send(cmd)}
+              ><Icon /></IconButton>
+            ))}
+          </div>
+        </details>
+      </div>
+      <div className="block sensing">
+        <div className="status-strip">
+          <details>
+            <summary className={status === 'watching' ? 'online' : ''}>
+              <Radio /><span>{sources[status]}</span><ChevronDown />
+            </summary>
+            <div className="source">
+              {status === 'watching' && <p>{count} 条新事件</p>}
+              {lastLevel && <p title="最近一次升级记录，可能属于其他角色">上次升级 · {lastLevel}</p>}
+              <p>同区阵亡 · 近 8 分钟　{s.deaths} 次</p>
+            </div>
+          </details>
           {status && (
-            <button
-              className="watch"
-              onClick={() => send('watch', paused ? 'on' : 'off')}
-              title="只读本机 Client.txt，恢复后从文件末尾继续"
-            >
-              {paused ? '恢复监听' : '暂停监听'}
-            </button>
+            <IconButton label={paused ? '恢复监听' : '暂停监听'} onClick={() => send('watch', paused ? 'on' : 'off')}>
+              {paused ? <Play /> : <Pause />}
+            </IconButton>
           )}
         </div>
-        <div className="source">
-          <div className="row">
-            <span className={status === 'watching' ? 'online' : ''}>
-              <Radio />
-              {sources[status]}
-            </span>
-            {status === 'watching' && <span>{count} 条新事件</span>}
-          </div>
-          {lastLevel && <p title="最近一次升级记录，可能属于其他角色">上次升级 · {lastLevel}</p>}
-        </div>
-        <div className="report-grid">
-          {events.map(([cmd, label, Icon]) => (
-            <button
-              key={cmd}
-              aria-pressed={
-                (cmd === 'explore' && s.location === 'field') ||
-                (cmd === 'town' && s.location === 'town')
-              }
-              onClick={() => send(cmd)}
-            >
-              <Icon />
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="row subtle">
-          <span>同区阵亡 · 近 8 分钟</span>
-          <strong>{s.deaths} 次</strong>
-        </div>
-      </div>
-      <MapSummary s={s} send={send} />
-      <details className="block fallback" open={s.reward !== 'unsure' || !s.campaign.area}>
-        <summary>
-          <Gift />
-          手动奖励提醒
-        </summary>
-        <div className="reward-grid">
-          {rewardOptions.map(([key, label, cmd]) => (
-            <button key={key} aria-pressed={key === s.reward} onClick={() => send(cmd)}>
-              {label}
-            </button>
-          ))}
-        </div>
-        <p className="subtle">
-          {s.reward === 'pending'
-            ? '已记下，回城时再核对。'
-            : s.reward === 'unsure'
-              ? '确认没领后才会主动提醒。'
-              : s.reward === 'done'
-                ? '已划掉，不再提醒。'
-                : '已经跳过，随时可以改。'}
-        </p>
-      </details>
-      <div className="block">
-        <h2>
-          <NotebookPen />
-          回城约定
-        </h2>
-        {!s.note || editing ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (draft.trim()) {
-                send('note', draft)
-                setDraft('')
-                edit(false)
-              }
-            }}
-          >
-            <textarea
-              value={draft}
-              maxLength={80}
-              aria-label="回城约定"
-              placeholder="比如，整理仓库里的戒指"
-              rows={2}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <div className="buttons">
-              <button type="submit" className="save" disabled={!draft.trim()}>
-                <Check />
-                记下约定
-              </button>
-              {editing && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    edit(false)
-                    setDraft('')
-                  }}
-                >
-                  取消
-                </button>
-              )}
-            </div>
-          </form>
-        ) : (
-          <div className="saved">
-            <p>{s.note}</p>
-            <div className="row">
-              <button
-                onClick={() => {
-                  setDraft(s.note)
-                  edit(true)
-                }}
-              >
-                修改
-              </button>
-              <button aria-label="取消约定" onClick={() => send('note', '')}>
-                <Trash2 />
-                取消约定
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </aside>
   )
 }
 
-function Conversation({ s, send }: { s: Session; send: Send }) {
+function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
   const [input, setInput] = useState('')
-  const [modelName, editModel] = useState<string | null>(null)
+  const [ideas, setIdeas] = useState(false)
+  const presets = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!ideas) return
+    function dismiss(e: PointerEvent | FocusEvent) {
+      if (!presets.current?.contains(e.target as Node)) setIdeas(false)
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setIdeas(false)
+        presets.current?.querySelector('button')?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [ideas])
   const feed = useRef<HTMLDivElement>(null)
   const last = s.history.at(-1)
   useEffect(() => {
@@ -219,7 +168,6 @@ function Conversation({ s, send }: { s: Session; send: Send }) {
       setInput('')
     }
   }
-  const fresh = s.history.length === 1
   const log = s.sensing
   const watching = log.status === 'watching'
   const showArea = watching && !log.manual && !!log.area
@@ -253,6 +201,10 @@ function Conversation({ s, send }: { s: Session; send: Send }) {
           <h1 title={title}>{title}</h1>
           <small title={log.historical ? '启动前的记录仅供参考，不触发提醒' : detail}>{detail}</small>
         </div>
+        <button className="overlay-link" onClick={() => open('overlay')} aria-haspopup="dialog" aria-label="置顶清单">
+          <Pin />置顶清单
+          {!!s.overlay?.pending && s.overlay.enabled && <b>{s.overlay.pending}</b>}
+        </button>
       </div>
       <div className="row chat-title">
         <h2>
@@ -281,33 +233,8 @@ function Conversation({ s, send }: { s: Session; send: Send }) {
           </article>
         ))}
         {s.thinking && <p className="subtle">本机模型正在思考…</p>}
-        {fresh && (
-          <div className="ideas">
-            {[
-              watching ? '我现在在哪？' : '看看我漏了什么任务',
-              '总被秒，怎么排查？',
-              '换戒指要看什么？',
-            ].map((q, i) => (
-              <button key={q} onClick={() => send('say', q)}>
-                {[<CircleHelp />, <Skull />, <BadgeCheck />][i]}
-                {q}
-                <ChevronRight />
-              </button>
-            ))}
-          </div>
-        )}
       </div>
       <div className="composer">
-        <div className="buttons prompts">
-          <button onClick={() => send('hint')}>
-            <Sparkles />
-            帮我看看
-          </button>
-          <button onClick={() => send('more')} disabled={s.level === 0 || s.level === 3}>
-            再提示一点
-          </button>
-          <button onClick={() => send('answer')}>直接说</button>
-        </div>
         <div className="entry">
           <textarea
             rows={2}
@@ -315,7 +242,7 @@ function Conversation({ s, send }: { s: Session; send: Send }) {
             maxLength={320}
             aria-label="和篝火说话"
             onChange={(e) => setInput(e.target.value)}
-            placeholder="聊聊支线、阵亡、换装，或说「回城提醒我…」"
+            placeholder="和篝火说点什么…"
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
@@ -324,76 +251,58 @@ function Conversation({ s, send }: { s: Session; send: Send }) {
             }}
           />
           <div className="row">
-            <button className="model" onClick={() => editModel(s.model)} title="配置本机 Ollama 模型">
-              <Settings2 />
-              {s.model ? 'Ollama · 自由问答' : '本地引导 · 可接入 Ollama'}
-            </button>
-            <button
-              className="primary square"
-              disabled={!input.trim() || s.thinking}
-              onClick={ask}
-              aria-label="发送"
-            >
-              <ArrowUp />
-            </button>
-          </div>
-        </div>
-      </div>
-      {modelName !== null && (
-        <div
-          className="shade"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') editModel(null)
-          }}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) editModel(null)
-          }}
-        >
-          <div role="dialog" aria-modal="true" aria-labelledby="modeltitle">
-            <h2 id="modeltitle">自由问答 · 本机 Ollama</h2>
-            <p>
-              已安装 Ollama 时，可填写运行中的本地模型名。自由提问会把最近 6 条对话和阵亡次数发往本机
-              11434 端口。请只用本地模型。报点和提醒依然由规则处理。
-            </p>
-            <input
-              aria-label="本地模型名"
-              autoFocus
-              maxLength={80}
-              placeholder="填写 ollama list 显示的本地模型名"
-              value={modelName}
-              onChange={(e) => editModel(e.target.value)}
-            />
+            <div className="buttons prompts">
+              <button className="text-button" onClick={() => send('hint')}><Sparkles />帮我看看</button>
+              {s.level > 0 && s.level < 3 && <button className="text-button" onClick={() => send('more')}>再提示一点</button>}
+              {s.level > 0 && <button className="text-button" onClick={() => send('answer')}>直接说</button>}
+            </div>
             <div className="buttons">
-              <button onClick={() => editModel(null)}>取消</button>
-              <button
-                onClick={() => {
-                  send('model', '')
-                  editModel(null)
-                }}
-              >
-                本地引导
-              </button>
-              <button
-                className="primary"
-                disabled={!modelName.trim() || /cloud/i.test(modelName)}
-                onClick={() => {
-                  send('model', modelName.trim())
-                  editModel(null)
-                }}
-              >
-                使用模型
-              </button>
+              <div className="presets" ref={presets}>
+                <IconButton label="常用提问" aria-expanded={ideas} onClick={() => setIdeas(!ideas)}><CircleHelp /></IconButton>
+                {ideas && (
+                  <div className="ideas" role="group" aria-label="常用提问">
+                    {[watching ? '我现在在哪？' : '看看我漏了什么任务', '总被秒，怎么排查？', '换戒指要看什么？'].map((q) => (
+                      <button key={q} onClick={() => { send('say', q); setIdeas(false) }}>{q}</button>
+                    ))}
+                    {!s.level && <button onClick={() => { send('answer'); setIdeas(false) }}>直接说</button>}
+                  </div>
+                )}
+              </div>
+              <IconButton label="模型设置" tip={s.model ? '模型设置 · Ollama' : '模型设置 · 本地引导'} onClick={() => open('model')}>
+                <Settings2 />
+              </IconButton>
+              <IconButton className="primary" disabled={!input.trim() || s.thinking} onClick={ask} label="发送"><ArrowUp /></IconButton>
             </div>
           </div>
         </div>
-      )}
+      </div>
     </main>
   )
 }
 
-function Inspector({ s, send }: { s: Session; send: Send }) {
+function ModelSettings({ s, send, close }: PaneProps & { close: () => void }) {
+  const [name, edit] = useState(s.model)
   return (
-    <aside className="right">
+    <Dialog title="自由问答 · 本机 Ollama" icon={<Settings2 />} close={close}>
+      <p>填写本地运行的模型名。自由提问会把最近 6 条对话和阵亡次数发到本机 11434 端口。报点和提醒仍由规则处理。</p>
+      <input
+        aria-label="本地模型名" maxLength={80}
+        placeholder="填写 ollama list 显示的本地模型名"
+        value={name} onChange={(e) => edit(e.target.value)}
+      />
+      <div className="buttons">
+        <button onClick={close}>取消</button>
+        <button onClick={() => { send('model', ''); close() }}>本地引导</button>
+        <button className="primary" disabled={!name.trim() || /cloud/i.test(name)}
+          onClick={() => { send('model', name.trim()); close() }}>使用模型</button>
+      </div>
+    </Dialog>
+  )
+}
+
+function Inspector({ s, hidden }: {s: Session; hidden: boolean}) {
+  return (
+    <aside className="right" id="inspector" aria-label="提醒依据与记录" hidden={hidden}>
       <div className="block">
         <h2>
           <Brain />
@@ -409,67 +318,25 @@ function Inspector({ s, send }: { s: Session; send: Send }) {
           <MapReason s={s} />
           {s.waiting !== null && <progress max={8} value={8 - s.waiting} />}
         </section>
-        <button className="pause" onClick={() => send(s.quietLeft ? 'resume' : 'quiet')}>
-          {s.quietLeft ? (
-            <>
-              <Bell />
-              恢复提醒 · {clock(s.quietLeft)}
-            </>
-          ) : (
-            <>
-              <Moon />
-              自己试试 · 15 分钟
-            </>
-          )}
-        </button>
       </div>
-      {s.sensing.recent.length > 0 && (
-        <div className="block past">
-          <h2>
-            <BookOpen />
-            监听前的记录
-          </h2>
-          <ol>
-            {s.sensing.recent.map((p, i) => (
-              <li key={i}>
-                <time title={p.at}>{p.at.slice(11)}</time>
-                <span>{p.label}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-      <div className="block activity">
-        <h2>
-          <Clock3 />
-          本局记录
-        </h2>
-        {s.trace.length === 0 ? (
-          <div className="empty">
-            {s.sensing.status === 'watching' ? (
-              <>
-                <p>等待新事件</p>
-                <p>下次切换区域时会自动记下。监听前的记录只供参考，不会触发提醒。</p>
-              </>
-            ) : (
-              <>
-                <p>等待第一次报点</p>
-                <p>试试「还没领」→「我回城了」，等 8 秒看看会发生什么。</p>
-              </>
-            )}
-          </div>
-        ) : (
-          <ol>
-            {s.trace
-              .slice()
-              .reverse()
-              .map((log, i) => (
-                <li key={i}>
-                  <time>{clock(log.at)}</time>
-                  <span>{log.text}</span>
-                </li>
-              ))}
-          </ol>
+      <div className="block records">
+        <details className="activity">
+          <summary><Clock3 />本局记录 <small>{s.trace.length}</small><ChevronDown /></summary>
+          {s.trace.length === 0 ? (
+            <p className="empty">{s.sensing.status === 'watching' ? '等待新事件' : '等待第一次报点'}</p>
+          ) : (
+            <ol>{s.trace.slice().reverse().map((line, i) => (
+              <li key={i}><time>{clock(line.at)}</time><span>{line.text}</span></li>
+            ))}</ol>
+          )}
+        </details>
+        {s.sensing.recent.length > 0 && (
+          <details className="past">
+            <summary><History />监听前的记录<ChevronDown /></summary>
+            <ol>{s.sensing.recent.map((item, i) => (
+              <li key={i}><time title={item.at}>{item.at.slice(11)}</time><span>{item.label}</span></li>
+            ))}</ol>
+          </details>
         )}
       </div>
     </aside>
@@ -509,7 +376,10 @@ function UpdateControl({ status, check, install }: {
 function App() {
   const [s, set] = useState<Session>()
   const [problem, fail] = useState('')
-  const [confirm, show] = useState<'reset' | 'stop' | 'update' | null>(null)
+  const [modal, show] = useState<Modal | null>(null)
+  const [left, setLeft] = useState(true)
+  const [right, setRight] = useState(() => window.innerWidth > 1010)
+  const close = () => show(null)
   const [selectedVersion, selectVersion] = useState('')
   const busy = useRef(false)
   const sequence = useRef<Promise<void>>(Promise.resolve())
@@ -526,6 +396,7 @@ function App() {
         busy.current = false
       }
     })
+    return sequence.current
   }
   useEffect(() => {
     request('attach')
@@ -537,13 +408,6 @@ function App() {
     }, 600)
     return () => clearInterval(t)
   }, [!!s, problem])
-  useEffect(() => {
-    function close(e: KeyboardEvent) {
-      if (e.key === 'Escape') show(null)
-    }
-    window.addEventListener('keydown', close)
-    return () => window.removeEventListener('keydown', close)
-  }, [])
   if (problem || !s)
     return (
       <div className="connect">
@@ -572,83 +436,71 @@ function App() {
           <img src="/campfire.svg" alt="" />
           篝火<span>Campfire</span>
         </div>
-        <div className="live">
-          <i />
-          后台在线
-        </div>
-        <time>本局 {clock(s.elapsed)}</time>
+        <IconButton
+          label="冒险与地图"
+          tip={left ? '收起冒险与地图' : '展开冒险与地图'}
+          aria-controls="explorer" aria-expanded={left}
+          onClick={() => setLeft(!left)}
+        ><PanelLeft /></IconButton>
+        <div className="live" title="后台在线"><i /><time>本局 {clock(s.elapsed)}</time></div>
         <div className="buttons controls">
-          <button
-            onClick={() => request('voice', s.voice ? 'off' : 'on')}
-            aria-pressed={s.voice}
-            title="朗读回城提醒，关闭窗口后仍可朗读"
-          >
+          <IconButton label={s.voice ? '朗读开启' : '朗读关闭'} tip={s.voice ? '关闭朗读' : '开启朗读'}
+            onClick={() => request('voice', s.voice ? 'off' : 'on')} aria-pressed={s.voice}>
             {s.voice ? <Volume2 /> : <VolumeX />}
-            {s.voice ? '朗读开启' : '朗读关闭'}
-          </button>
-          <button onClick={() => request(s.muted ? 'unmute' : 'mute')}>
+          </IconButton>
+          <IconButton label={s.muted ? '已静音' : '提醒开启'} tip={s.muted ? '开启主动提醒' : '静音主动提醒'}
+            onClick={() => request(s.muted ? 'unmute' : 'mute')} aria-pressed={!s.muted}>
             {s.muted ? <BellOff /> : <Bell />}
-            {s.muted ? '已静音' : '提醒开启'}
-          </button>
-          <button onClick={() => show('reset')}>
-            <RotateCcw />
-            新一局
-          </button>
-          <button
-            className="square"
-            title="退出工作台与后台"
-            aria-label="退出工作台与后台"
-            onClick={() => show('stop')}
-          >
-            <Power />
-          </button>
+          </IconButton>
+          <IconButton label={s.quietLeft ? '恢复提醒' : '自己试试 · 15 分钟'}
+            tip={s.quietLeft ? '恢复提醒' : '自己试试 · 15 分钟免打扰'}
+            onClick={() => request(s.quietLeft ? 'resume' : 'quiet')} aria-pressed={!!s.quietLeft}>
+            <Moon />{!!s.quietLeft && <time>{clock(s.quietLeft)}</time>}
+          </IconButton>
+          <span className="divider" />
+          <IconButton label="新一局" onClick={() => show('reset')}><RotateCcw /></IconButton>
+          <IconButton label="退出工作台与后台" onClick={() => show('stop')}><Power /></IconButton>
+          <span className="divider" />
+          <IconButton label="提醒依据与记录" aria-controls="inspector" aria-expanded={right}
+            tip={right ? '收起提醒依据与记录' : '展开提醒依据与记录'} onClick={() => setRight(!right)}>
+            <PanelRight />
+          </IconButton>
         </div>
       </header>
       <div className="panes" key={s.session}>
-        <Reports s={s} send={request} />
-        <Conversation s={s} send={request} />
-        <Inspector s={s} send={request} />
+        <Reports s={s} send={request} hidden={!left} open={show} />
+        <Conversation s={s} send={request} open={show} />
+        <Inspector s={s} hidden={!right} />
       </div>
       <footer>
-        <UpdateControl
-          status={s.update ?? ''}
-          check={() => request('check_update')}
-          install={(v) => { selectVersion(v); show('update') }}
-        />
-        <span>关窗后仍在系统托盘运行　·　左键打开，右键管理</span>
+        <UpdateControl status={s.update ?? ''} check={() => request('check_update')}
+          install={(v) => { selectVersion(v); show('update') }} />
+        <span>{s.waiting !== null ? `${s.decision} · ${s.waiting} 秒` : '关闭窗口后留在托盘'}</span>
       </footer>
-      {confirm && (
-        <div
-          className="shade"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) show(null)
-          }}
-        >
-          <div role="dialog" aria-modal="true" aria-labelledby="question">
-            <h2 id="question">{confirm === 'update' ? `更新到 ${selectedVersion}？` : confirm === 'stop' ? '退出篝火和后台？' : '开始新一局？'}</h2>
-            <p>
-              {confirm === 'update' && '更新会重启篝火，游戏不受影响。'}
-              将清空本局的约定、对话与报点记录。地图档案中的勾选会保留。
-              {confirm === 'stop' ? '仅关闭窗口可以保留本局。' : confirm === 'reset' ? '其他打开的工作台会同步重置。' : ''}
-            </p>
-            <div className="buttons">
-              <button autoFocus onClick={() => show(null)}>
-                {confirm === 'update' ? '稍后再说' : '取消'}
-              </button>
-              <button
-                className="primary"
-                disabled={confirm === 'update' && s.update !== selectedVersion}
-                onClick={() => {
-                  if (confirm === 'update') request('install_update', selectedVersion)
-                  else request(confirm)
-                  show(null)
-                }}
-              >
-                {confirm === 'update' ? '更新并重启' : confirm === 'stop' ? '完全退出' : '开始新一局'}
-              </button>
-            </div>
+      {modal === 'overlay' && <OverlayPanel s={s} send={request} close={close} browse={() => show('atlas')} />}
+      {modal === 'atlas' && <Atlas s={s} send={request} close={close} />}
+      {modal === 'model' && <ModelSettings s={s} send={request} close={close} />}
+      {(modal === 'stop' || modal === 'reset' || modal === 'update') && (
+        <Dialog title={modal === 'update' ? `更新到 ${selectedVersion}？` : modal === 'stop' ? '退出篝火和后台？' : '开始新一局？'} close={close}>
+          <p>
+            {modal === 'update' && '更新会重启篝火。'}
+            将清空本局的约定、对话与报点记录。地图档案中的勾选会保留。
+            {modal === 'stop' ? '仅关闭窗口可以保留本局。' : modal === 'reset' ? '其他工作台会同步重置。' : ''}
+          </p>
+          <div className="buttons">
+            <button onClick={close}>{modal === 'update' ? '稍后再说' : '取消'}</button>
+            <button className="primary"
+              disabled={modal === 'update' && s.update !== selectedVersion}
+              onClick={() => {
+                if (modal === 'update') request('install_update', selectedVersion)
+                else request(modal)
+                close()
+              }}
+            >
+              {modal === 'update' ? '更新并重启' : modal === 'stop' ? '完全退出' : '开始新一局'}
+            </button>
           </div>
-        </div>
+        </Dialog>
       )}
     </>
   )

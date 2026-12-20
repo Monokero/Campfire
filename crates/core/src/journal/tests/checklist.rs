@@ -8,6 +8,34 @@ fn in_keth() -> Engine<Poe2> {
 }
 
 #[test]
+#[cfg(windows)]
+fn workbench_distinguishes_town_from_history_and_counts_only_live_pending_rows() {
+    let mut e = game();
+    e.source("paused", 0);
+    assert_eq!(e.checklist_summary(0), ("paused", 0));
+    e.source("watching", 0);
+    visit(&mut e, "G2_4_1", "克斯", 0, false);
+    assert_eq!(e.checklist_summary(0), ("waiting", 0));
+    e.observe(Signal::Travel, true, 1000);
+    assert_eq!(e.checklist_summary(1000), ("loading", 0));
+    visit(&mut e, "G1_town", "克里费尔营地", 2, true);
+    assert_eq!(e.update(State, 70).location, "unknown");
+    assert_eq!(e.checklist_summary(70000), ("town", 0));
+    visit(&mut e, "G2_4_1", "克斯", 71, true);
+    assert_eq!(e.checklist_summary(71000), ("ready", 2));
+    let view = e.checklist(71000).unwrap();
+    assert!(e.checklist_click(view.rows[0].token.clone(), 71001));
+    assert_eq!(e.checklist_summary(71002), ("ready", 1));
+    assert!(e.checklist_click(view.rows[1].token.clone(), 71003));
+    assert_eq!(e.checklist_summary(71004), ("undo", 0));
+    assert_eq!(e.checklist_summary(76003), ("empty", 0));
+    e.update(Profile("2".into()), 77);
+    assert_eq!(e.checklist_summary(77000), ("waiting", 0));
+    e.update(Town, 78);
+    assert_eq!(e.checklist_summary(78000), ("waiting", 0));
+}
+
+#[test]
 fn only_known_live_maps_with_structured_targets_have_rows() {
     let mut e = game();
     e.source("watching", 0);

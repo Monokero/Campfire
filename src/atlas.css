@@ -38,32 +38,6 @@
   padding-top: 9px;
   margin-top: 10px;
 }
-details.block.fallback {
-  display: block;
-}
-.fallback summary {
-  display: flex;
-  gap: 9px;
-  font-size: 13px;
-  color: var(--muted);
-  cursor: pointer;
-  align-items: center;
-}
-.fallback summary svg {
-  width: 16px;
-  height: 16px;
-}
-.fallback summary::after {
-  content: '＋';
-  margin-left: auto;
-}
-.fallback[open] summary::after {
-  content: '−';
-}
-.fallback .reward-grid,
-.fallback p {
-  margin-top: 10px;
-}
 dialog.atlas {
   color: var(--text);
   background: var(--panel);

@@ -35,6 +35,8 @@ pub struct Endpoint {
 )]
 pub enum Action {
     State,
+    Overlay(bool),
+    OverlayDemo(bool),
     CheckUpdate,
     InstallUpdate(String),
     Explore,
@@ -114,9 +116,24 @@ pub struct Campaign {
     pub next: String,
 }
 
+/// Desktop controls expose only a summary. Click tokens stay inside the daemon.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayInfo {
+    pub enabled: bool,
+    pub reason: String,
+    pub pending: usize,
+    pub demo: String,
+    pub save_error: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    // Clients attached to an older, still-running daemon can suggest restarting
+    // that daemon without ever sending it a command it does not understand.
+    #[serde(default)]
+    pub overlay: Option<OverlayInfo>,
     #[serde(default)]
     pub update: String,
     #[serde(default)]

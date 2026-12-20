@@ -1,7 +1,9 @@
 //! Small, non-activating native checklist. Its message pump, hit testing and
 //! painting stay separate from both the game watcher and the Tauri workbench.
+mod access;
 mod paint;
 mod target;
+pub use access::Controls;
 
 use crate::journal::{ChecklistToken, MapChecklist};
 use serde::{Deserialize, Serialize};
@@ -46,6 +48,7 @@ const WM_MOUSELEAVE: u32 = 0x02a3;
 const SETTINGS: &str = "checklist-window-v1.json";
 
 pub struct Overlay {
+    worker: thread::JoinHandle<()>,
     tx: Sender<Option<MapChecklist>>,
     pub clicks: Receiver<ChecklistToken>,
     last: Option<MapChecklist>,
@@ -55,7 +58,7 @@ impl Overlay {
     pub fn start(mode: Mode) -> Option<Self> {
         let (tx, rx) = mpsc::channel();
         let (out, clicks) = mpsc::channel();
-        thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("campfire-checklist".into())
             .spawn(move || {
                 let panel = Panel::new(rx, out, mode);
@@ -63,10 +66,15 @@ impl Overlay {
             })
             .ok()?;
         Some(Self {
+            worker,
             tx,
             clicks,
             last: None,
         })
+    }
+
+    pub fn available(&self) -> bool {
+        !self.worker.is_finished()
     }
 
     pub fn sync(&mut self, map: Option<MapChecklist>) {

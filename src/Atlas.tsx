@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { Action, Session } from './api'
 import data from '../data/poe2-cn.json'
+import { IconButton } from './Controls'
 import './atlas.css'
 
 type Props = { s: Session; send: (action: Action, value?: string) => void }
@@ -77,8 +78,7 @@ export function MapReason({ s }: { s: Session }) {
   )
 }
 
-export function MapSummary({ s, send }: Props) {
-  const [browse, setBrowse] = useState<Area>()
+export function MapSummary({ s, send, browse }: Props & { browse: () => void }) {
   const c = s.campaign
   const zone = active(s)
   const r =
@@ -94,11 +94,11 @@ export function MapSummary({ s, send }: Props) {
           <MapPinned />
           地图清单
         </h2>
-        <button className="watch" onClick={() => setBrowse(zone || maps[0])}>
+        <button className="watch" onClick={browse}>
           全部 {maps.length} 图
         </button>
       </div>
-      <button className="zone-card" onClick={() => setBrowse(zone || maps[0])}>
+      <button className="zone-card" onClick={browse}>
         <span className="row">
           <b>{zone?.name || '一、二章地图'}</b>
           <ChevronRight />
@@ -132,17 +132,22 @@ export function MapSummary({ s, send }: Props) {
           {done(s, permanent)} / {permanent.length}
         </strong>
       </div>
+      <div className="reward-track" aria-hidden="true">
+        {permanent.map((item, i) => (
+          <span key={item.key} className={i < done(s, permanent) ? 'earned' : ''} />
+        ))}
+      </div>
       {c.saveError && (
         <p role="alert" className="warning">
           进度暂时只能保留在本局，请检查本地存档。
         </p>
       )}
-      {browse && <Atlas s={s} send={send} initial={browse} close={() => setBrowse(undefined)} />}
     </section>
   )
 }
 
-function Atlas({ s, send, initial, close }: Props & { initial: Area; close: () => void }) {
+export function Atlas({ s, send, close }: Props & { close: () => void }) {
+  const [initial] = useState(() => active(s) || maps[0])
   const ref = useRef<HTMLDialogElement>(null)
   const [act, chapter] = useState(initial.act)
   const [filter, mode] = useState('全部')
@@ -229,9 +234,7 @@ function Atlas({ s, send, initial, close }: Props & { initial: Area; close: () =
                 ))}
               </select>
             </label>
-            <button className="square" aria-label="关闭地图清单" onClick={close}>
-              <X />
-            </button>
+            <IconButton label="关闭地图清单" onClick={close}><X /></IconButton>
           </div>
         </div>
         <div className="atlas-body">
@@ -259,9 +262,7 @@ function Atlas({ s, send, initial, close }: Props & { initial: Area; close: () =
                 }}
               />
               {text && (
-                <button aria-label="清空搜索" onClick={() => search('')}>
-                  <X />
-                </button>
+                <IconButton label="清空搜索" onClick={() => search('')}><X /></IconButton>
               )}
             </label>
             <div className="atlas-filters">

@@ -1,14 +1,18 @@
 # 篝火 Campfire
 
-Windows x64 桌面预览版 0.5.0-preview.1。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.2。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
 **[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
 
 ## 置顶清单预览
 
-本地预览包独立解压，不自动更新。双击 `克斯清单演示.exe` 看两项模拟目标，拖动标题可移动，轻点标题可折叠。点一行完成，5 秒内再点原行可撤销。再次双击入口或在演示托盘里选择「结束清单演示」即可退出。每次演示使用独立临时档案，可以与旧版并行。
+本地预览包独立解压，不自动更新。若有旧版在运行，等方便结束本局时在旧版托盘选择「完全退出」，再双击新版 `campfire.exe`。只关闭窗口会保留旧后台。
 
-真实游戏使用 `campfire.exe`。如有旧版后台，先在方便结束本局时从旧版托盘完全退出。新工作台沿用本机进度，请先选对档案。游戏在前台，且实时日志确认进入尚有目标的地图时，才会显示清单。建议使用窗口化或无边框模式，独占全屏尚待验证。
+**点工作台中间地图图景右上角的「置顶清单」。** 营地里游戏浮窗自动隐藏，这个按钮仍可打开。面板会说明显示条件，也能切换「在游戏中自动显示」、试用浮窗和查看全部地图。顶栏左右两个侧栏按钮分别控制「冒险与地图」和「提醒依据与记录」。悬停或用 Tab 键聚焦图标可查看提示。
+
+不用进游戏，点「试用浮窗」就能看两项克斯目标，点「结束演示」退出。也可双击独立的 `克斯清单演示.exe` 启动或结束演示。每次演示使用临时档案，可以与旧版并行。拖动标题可移动，轻点标题可折叠。点一行完成，5 秒内再点原行可撤销。
+
+真实游戏沿用本机进度，请先选对档案。游戏在前台且实时日志确认进入有待办的地图时，才会自动显示清单。建议使用窗口化或无边框模式，独占全屏尚待验证。
 
 ## 第一次使用
 
@@ -83,7 +87,7 @@ pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 pwsh -NoProfile -File scripts/package-preview.ps1
 ```
 
-打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.1` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项清单、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
+打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.2` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项清单、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
 
 ### 其他检查
 

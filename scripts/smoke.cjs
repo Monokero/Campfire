@@ -1,14 +1,20 @@
+// node scripts/smoke.cjs target/release [--headless]
+// Default: native Tauri/WebView2. Headless: the same interaction sequence in Edge.
+const { createSession, reveal } = require('./headless-workbench.cjs')
 const { chromium } = require('playwright-core')
 const { spawn, spawnSync } = require('node:child_process')
 const fs = require('fs'),
   path = require('path'),
   assert = require('node:assert/strict')
 const exe = path.resolve(process.argv[2] || 'portable')
+const qa = process.argv.includes('--headless') ? createSession(exe) : null
 fs.mkdirSync('.tools', { recursive: true })
-const dir = fs.mkdtempSync(path.resolve('.tools/qa-'))
+const dir = qa?.dir ?? fs.mkdtempSync(path.resolve('.tools/qa-'))
 const env = {
   ...process.env,
   CAMPFIRE_DATA_DIR: dir,
+  CAMPFIRE_POE2_LOG: 'off',
+  CAMPFIRE_UPDATES: 'off',
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0',
   WEBVIEW2_USER_DATA_FOLDER: path.join(dir, 'web'),
 }
@@ -22,9 +28,15 @@ const cli = (arg = '--status') =>
   })
 let app,
   browser,
-  errors = []
+  errors = qa?.errors ?? []
+const snapshot = () => (qa ? qa.status() : JSON.parse(cli().stdout))
 async function start() {
   browser = null
+  if (qa) {
+    browser = await qa.open()
+    await browser.locator('.brand').waitFor()
+    return browser
+  }
   env.WEBVIEW2_USER_DATA_FOLDER = fs.mkdtempSync(path.join(dir, 'view-'))
   app = spawn(path.join(exe, 'campfire.exe'), [], { env, windowsHide: true, stdio: 'ignore' })
   const active = path.join(env.WEBVIEW2_USER_DATA_FOLDER, 'EBWebView', 'DevToolsActivePort')
@@ -60,15 +72,23 @@ async function closeApp() {
 }
 async function run() {
   console.log('qa', dir)
+  if (qa) {
+    await qa.start()
+    qa.dispatch({ type: 'watch', value: false })
+  }
   const pg = await start()
   const click = (name) => pg.getByRole('button', { name, exact: true }).click()
   await pg.screenshot({ path: '.tools/normal.png' })
+  await reveal(pg, 'fallback')
   await click('还没领')
+  await reveal(pg, 'reports')
   await click('我回城了')
-  await pg.getByText(/等待停稳/).waitFor()
+  await pg.locator('footer').getByText(/等待停稳/).waitFor()
   await pg.screenshot({ path: '.tools/wait.png' })
+  await reveal(pg, 'fallback')
   await click('已领取')
   await pg.getByText('当前没有需要提醒的事项。').waitFor()
+  await reveal(pg, 'reports')
   await click('我进图了')
   await click('自己试试 · 15 分钟')
   await pg.getByText('专注中').waitFor()
@@ -77,14 +97,16 @@ async function run() {
   await pg.getByRole('button', { name: /恢复提醒/ }).click()
   await pg.getByRole('textbox', { name: '和篝火说话' }).fill('回城提醒我核对冰抗')
   await click('发送')
+  await reveal(pg, 'promise')
   await pg.locator('.saved').waitFor()
+  await reveal(pg, 'reports')
   await click('我回城了')
-  await pg.getByText(/等待停稳/).waitFor()
-  const state = JSON.parse(cli().stdout)
+  await pg.locator('footer').getByText(/等待停稳/).waitFor()
+  const state = snapshot()
   console.log('attached', state.elapsed, state.note)
   await closeApp()
   await wait(8800)
-  const after = JSON.parse(cli().stdout)
+  const after = snapshot()
   assert.equal(after.note, '')
   assert.equal(after.history.filter((x) => x.kind === 'alert').length, 1)
   console.log('background', after.elapsed, after.history.at(-1))
@@ -92,20 +114,22 @@ async function run() {
   await pg2.locator('.alert').waitFor()
   await pg2.setViewportSize({ width: 890, height: 630 })
   await pg2.screenshot({ path: '.tools/small.png' })
-  console.log(
-    'overflow',
-    await pg2.evaluate(() =>
-      Array.from(document.querySelectorAll('button,aside,main,header,.entry'))
-        .filter((e) => e.scrollWidth > e.clientWidth + 1)
-        .map((e) => e.innerText.slice(0, 18)),
-    ),
+  const overflow = await pg2.evaluate(() =>
+    Array.from(document.querySelectorAll('button,aside,main,header,.entry'))
+      .filter((e) => e.scrollWidth > e.clientWidth + 1)
+      .map((e) => e.innerText.slice(0, 18)),
   )
+  assert.deepEqual(overflow, [])
   await pg2.getByRole('button', { name: '新一局' }).click()
-  await pg2.getByRole('button', { name: '开始新一局' }).click()
+  await pg2.getByRole('button', { name: '开始新一局', exact: true }).click()
+  if ((await pg2.getByRole('button', { name: '提醒依据与记录' }).getAttribute('aria-expanded')) === 'false') {
+    await pg2.getByRole('button', { name: '提醒依据与记录' }).click()
+  }
+  await reveal(pg2, 'activity')
   await pg2.getByText('等待第一次报点').waitFor()
   await pg2.getByRole('button', { name: '退出工作台与后台' }).click()
   await pg2
-    .getByRole('button', { name: '完全退出' })
+    .getByRole('button', { name: '完全退出', exact: true })
     .click({ noWaitAfter: true })
     .catch(() => {})
   await wait(1200)
@@ -120,5 +144,6 @@ run()
   })
   .finally(async () => {
     await closeApp()
-    cli('--stop')
+    if (qa) await qa.close()
+    else cli('--stop')
   })

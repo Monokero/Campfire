@@ -86,6 +86,8 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     let mut panel = overlay::Overlay::start(mode);
     #[cfg(windows)]
+    let mut controls = overlay::Controls::new(&dir, mode);
+    #[cfg(windows)]
     let mut updates = update::Updates::new();
     if engine.voice {
         engine.voice = speaker.enable()
@@ -104,6 +106,9 @@ fn serve(inherit: bool) -> io::Result<()> {
         #[cfg(windows)]
         if let Some(panel) = panel.as_ref() {
             for token in panel.clicks.try_iter() {
+                if !controls.enabled() {
+                    continue;
+                }
                 let now = offset + start.elapsed().as_millis() as u64;
                 if watcher.poll(&mut engine, now, true) {
                     speaker.stop();
@@ -115,6 +120,8 @@ fn serve(inherit: bool) -> io::Result<()> {
             Ok((mut client, _)) => {
                 client.set_nonblocking(false)?;
                 if let Some(mut action) = receive(&client, &endpoint.token) {
+                    #[cfg(windows)]
+                    controls.handle(&mut action);
                     #[cfg(windows)]
                     updates.handle(&mut action);
                     if !matches!(action, Action::State) {
@@ -135,6 +142,13 @@ fn serve(inherit: bool) -> io::Result<()> {
                     let mut snapshot = engine.update_ms(action, now);
                     #[cfg(windows)]
                     snapshot.update.clone_from(&updates.status);
+                    #[cfg(windows)]
+                    {
+                        snapshot.overlay = Some(controls.describe(
+                            engine.checklist_summary(now),
+                            panel.as_ref().is_some_and(overlay::Overlay::available),
+                        ));
+                    }
                     let mut line = serde_json::to_vec(&snapshot)?;
                     line.push(b'\n');
                     let _ = client.write_all(&line);
@@ -158,7 +172,11 @@ fn serve(inherit: bool) -> io::Result<()> {
         }
         #[cfg(windows)]
         if let Some(panel) = panel.as_mut() {
-            panel.sync(engine.checklist(offset + start.elapsed().as_millis() as u64));
+            panel.sync(if controls.enabled() {
+                engine.checklist(offset + start.elapsed().as_millis() as u64)
+            } else {
+                None
+            });
         }
     }
     speaker.stop();

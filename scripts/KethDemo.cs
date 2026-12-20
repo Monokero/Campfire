@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("篝火 · 克斯清单演示")]
 [assembly: System.Reflection.AssemblyProduct("Campfire")]
-[assembly: System.Reflection.AssemblyVersion("0.5.0.1")]
+[assembly: System.Reflection.AssemblyVersion("0.5.0.2")]
 [assembly: System.Reflection.AssemblyInformationalVersion(KethDemo.Version)]
 
 internal static class KethDemo
 {
-    internal const string Version = "0.5.0-preview.1";
+    internal const string Version = "0.5.0-preview.2";
     private static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     private static readonly string Core = Path.Combine(Root, "campfire-core.exe");
     private static readonly string Temp = Path.GetFullPath(Path.GetTempPath());
@@ -42,6 +42,7 @@ internal static class KethDemo
         info.EnvironmentVariables["CAMPFIRE_POE2_LOG"] = Log;
         info.EnvironmentVariables["CAMPFIRE_OVERLAY_PREVIEW"] = test ? "hidden" : "1";
         info.EnvironmentVariables["CAMPFIRE_UPDATES"] = "off";
+        info.EnvironmentVariables["CAMPFIRE_DEMO_CHILD"] = "1";
         return Process.Start(info);
     }
 
@@ -64,7 +65,7 @@ internal static class KethDemo
             if (!state.Contains("\"status\":\"watching\"")) continue;
             if (!state.Contains("\"voice\":false") || !state.Contains("\"update\":\"off\"")) return false;
             if (!inMap || (state.Contains("\"area\":\"克斯\"") && state.Contains("\"historical\":false")
-                && state.Contains("\"location\":\"field\""))) return true;
+                && state.Contains("\"location\":\"field\"") && !state.Contains("\"reason\":\"unavailable\""))) return true;
         }
         return false;
     }
@@ -95,9 +96,8 @@ internal static class KethDemo
         return false;
     }
 
-    private static int Run(EventWaitHandle stop)
+    private static int Run(EventWaitHandle stop, EventWaitHandle ready, bool test, Process owner)
     {
-        bool test = stop == null;
         if (!File.Exists(Core) || FileVersionInfo.GetVersionInfo(Core).ProductVersion != Version) return 11;
         if (Directory.Exists(Folder)) return 12;
         Directory.CreateDirectory(Folder);
@@ -107,9 +107,13 @@ internal static class KethDemo
                 if (!Ready(child, test, false)) return 13;
                 EnterKeth();
                 if (!Ready(child, test, true)) return 14;
-                if (test) return TwoRowsPainted(child) ? 0 : 15;
+                if (test && !TwoRowsPainted(child)) return 15;
+                if (stop == null) return 0;
+                ready.Set();
                 while (!child.WaitForExit(250)) {
-                    if (stop.WaitOne(0)) break;
+                    // A preview opened inside the workbench belongs to its
+                    // background session, even after the workbench is closed.
+                    if (stop.WaitOne(0) || (owner != null && owner.HasExited)) break;
                 }
                 return 0;
             } finally {
@@ -121,7 +125,7 @@ internal static class KethDemo
                 if ((File.GetAttributes(Folder) & FileAttributes.ReparsePoint) == 0) {
                     foreach (var file in new[] { "preview.log", "daemon.lock", "endpoint.json",
                         "poe2-progress-v1.json", "poe2-progress-v1.json.tmp", "checklist-window-v1.json",
-                        "panel.bmp", "panel.tmp" })
+                        "panel.bmp", "panel.tmp", "checklist-off" })
                         File.Delete(Path.Combine(Folder, file));
                     Directory.Delete(Folder, false);
                 }
@@ -133,19 +137,28 @@ internal static class KethDemo
     private static int Main(string[] args)
     {
         bool test = args.Length == 1 && args[0] == "--self-test";
-        if (args.Length != 0 && !test) return 2;
+        bool hidden = args.Length == 1 && args[0] == "--start-hidden";
+        bool workbench = hidden || (args.Length == 1 && args[0] == "--start");
+        if (args.Length != 0 && !test && !workbench) return 2;
         int result;
         try {
-            if (test) return Run(null);
+            if (test) return Run(null, null, true, null);
+            string name = @"Local\Campfire.KethDemo." + Version;
+            int parent = 0;
+            if (workbench && !int.TryParse(Environment.GetEnvironmentVariable("CAMPFIRE_DEMO_PARENT"),
+                NumberStyles.None, CultureInfo.InvariantCulture, out parent)) return 2;
+            if (hidden) name += ".hidden." + parent.ToString(CultureInfo.InvariantCulture);
             // Double-clicking again signals this demo host only, even if the panel has folded away.
             bool created;
-            using (var stop = new EventWaitHandle(false, EventResetMode.ManualReset,
-                @"Local\Campfire.KethDemo.0.5.0.preview.1", out created)) {
-                if (!created) { stop.Set(); return 0; }
-                result = Run(stop);
+            using (var stop = new EventWaitHandle(false, EventResetMode.ManualReset, name, out created)) {
+                // Workbench starts are idempotent. Only a second explicit standalone launch toggles.
+                if (!created) { if (!workbench) stop.Set(); return 0; }
+                using (var owner = workbench ? Process.GetProcessById(parent) : null)
+                using (var ready = new EventWaitHandle(false, EventResetMode.ManualReset, name + ".ready"))
+                    result = Run(stop, ready, hidden, owner);
             }
         } catch (Exception) { result = 16; }
-        if (!test && result != 0)
+        if (!test && !workbench && result != 0)
             MessageBox.Show("请将本版所有文件完整解压到同一个文件夹后再试。错误码 " + result,
                 "克斯清单演示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         return result;

@@ -1,0 +1,96 @@
+import { useState } from 'react'
+import { ListChecks, Map, Pin, Play, Square } from 'lucide-react'
+import { Dialog } from './Controls'
+import type { Session } from './api'
+
+type Overlay = NonNullable<Session['overlay']>
+
+function describe(overlay: Overlay, log: Session['sensing']) {
+  switch (overlay.reason) {
+    case 'ready':
+      return `本图有 ${overlay.pending} 项待办。切回游戏即可看到浮窗。`
+    case 'undo':
+      return '本图已勾选完毕。5 秒内可以在浮窗中撤销。'
+    case 'town':
+      return '城镇里自动隐藏。进入有待办的地图后显示。'
+    case 'empty':
+      return '这张地图没有待办，浮窗已隐藏。'
+    case 'loading':
+      return '正在切换区域，进入新地图后会重新核对。'
+    case 'paused':
+      return '日志监听已暂停。恢复监听并重新进图后显示。'
+    case 'unavailable':
+      return '浮窗启动失败，请完全退出篝火后重试。'
+    case 'off':
+      return '已关闭自动显示，仍可查看全部地图。'
+    case 'waiting':
+      if (log.status === 'missing' || log.status === 'unavailable')
+        return '暂时无法读取游戏日志，恢复后会自动重试。'
+      if (log.manual) return '手动报点时不显示浮窗，等待游戏记录下一次进图。'
+      if (log.historical) return '上次记录仅供参考，等你在游戏里再次进图。'
+      return '等待游戏日志确认当前地图。有待办时自动显示。'
+  }
+}
+
+type Props = {
+  s: Session
+  send: (action: 'overlay_demo' | 'overlay', value: string) => Promise<void>
+  close: () => void
+  browse: () => void
+}
+
+export function OverlayPanel({ s, send, close, browse }: Props) {
+  const o = s.overlay
+  const running = o?.demo === 'on'
+  const pending = o?.demo === 'starting' || o?.demo === 'stopping'
+  const [sending, setSending] = useState(false)
+  async function toggle(action: 'overlay_demo' | 'overlay', on: boolean) {
+    setSending(true)
+    try { await send(action, on ? 'on' : 'off') }
+    finally { setSending(false) }
+  }
+  return (
+    <Dialog title="置顶清单" icon={<Pin />} close={close}>
+      <div className="row overlay-option">
+        <div>
+          <strong>在游戏中自动显示</strong>
+          <p>仅在游戏位于前台且当前地图有待办时显示。</p>
+        </div>
+        <button
+          role="switch"
+          aria-label="自动显示置顶清单"
+          aria-checked={!!o?.enabled}
+          className="switch"
+          disabled={!o || sending}
+          onClick={() => toggle('overlay', !o?.enabled)}
+        />
+      </div>
+      <section className="overlay-status" aria-live="polite">
+        <ListChecks />
+        <div>
+          {o ? describe(o, s.sensing) : '请从托盘完全退出旧版篝火，再打开新版。'}
+          {o?.saveError && <p className="warning">设置保存失败，仅本局生效。</p>}
+        </div>
+      </section>
+      <div className="demo-copy" aria-live="polite">
+        <strong>{running ? '克斯演示中' : '试用克斯浮窗'}</strong>
+        <p>单击标题折叠，拖动标题移动。勾选后 5 秒内可撤销。演示不影响真实进度。</p>
+        {o?.demo === 'missing' && <p className="warning">未找到演示程序，请完整解压预览包。</p>}
+        {o?.demo === 'failed' && <p className="warning">演示操作失败，请稍后重试。</p>}
+      </div>
+      <div className="row">
+        <button className="text-button" onClick={browse} disabled={!s.campaign.profile}>
+          <Map />查看全部地图
+        </button>
+        <button
+          className={running ? '' : 'primary'}
+          disabled={!o || pending || sending}
+          onClick={() => toggle('overlay_demo', !running)}
+        >
+          {running ? <Square /> : <Play />}
+          {pending ? (o.demo === 'starting' ? '启动中…' : '结束中…') : running ? '结束演示' : '试用浮窗'}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
