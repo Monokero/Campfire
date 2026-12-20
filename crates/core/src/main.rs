@@ -1,0 +1,168 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod engine;
+mod journal;
+mod model;
+mod poe2;
+#[cfg(windows)]
+mod tray;
+#[cfg(windows)]
+mod update;
+mod voice;
+use campfire_protocol::{Action, Endpoint, Request, directory, invoke};
+use engine::Engine;
+use std::{
+    fs,
+    io::{self, BufRead, BufReader, Read, Write},
+    net::{Ipv4Addr, TcpListener, TcpStream},
+    time::{Duration, Instant},
+};
+
+fn receive(stream: &TcpStream, token: &str) -> Option<Action> {
+    stream
+        .set_read_timeout(Some(Duration::from_millis(400)))
+        .ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(1)))
+        .ok()?;
+    let mut buf = String::new();
+    BufReader::new(stream).take(4096).read_line(&mut buf).ok()?;
+    if !buf.ends_with('\n') {
+        return None;
+    }
+    let req: Request = serde_json::from_str(&buf).ok()?;
+    (req.token == token).then_some(req.action)
+}
+
+fn serve(inherit: bool) -> io::Result<()> {
+    let mut engine = Engine::new(poe2::Poe2);
+    let mut listen = None;
+    let offset = if inherit {
+        let prior: campfire_protocol::Snapshot =
+            serde_json::from_reader(io::stdin().lock().take(512 * 1024))?;
+        if !prior.sensing.status.is_empty() {
+            listen = Some(prior.sensing.status != "paused");
+        }
+        engine.inherit_idle(prior)?
+    } else {
+        0
+    };
+    let dir = directory();
+    fs::create_dir_all(&dir)?;
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join("daemon.lock"))?;
+    lock.try_lock()
+        .map_err(|_| io::Error::other("Campfire is already running"))?;
+    engine.journal.attach(dir.join("poe2-progress-v1.json"));
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    listener.set_nonblocking(true)?;
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
+    let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let endpoint = Endpoint {
+        port: listener.local_addr()?.port(),
+        token,
+    };
+    let file = dir.join("endpoint.json");
+    fs::write(&file, serde_json::to_vec(&endpoint)?)?;
+    let start = Instant::now();
+    let mut watcher = poe2::watch::Watcher::new();
+    if let Some(enabled) = listen {
+        watcher.enable(enabled)
+    }
+    let mut speaker = voice::Speaker::default();
+    #[cfg(windows)]
+    let mut tray = tray::Tray::start(engine.muted());
+    #[cfg(windows)]
+    let mut updates = update::Updates::new();
+    if engine.voice {
+        engine.voice = speaker.enable()
+    }
+    loop {
+        #[cfg(windows)]
+        if updates.poll() {
+            campfire_protocol::desktop::close_all();
+            break;
+        }
+        let now = offset + start.elapsed().as_millis() as u64;
+        let due = engine.alert_due(now);
+        if watcher.poll(&mut engine, now, due) {
+            speaker.stop();
+        }
+        match listener.accept() {
+            Ok((mut client, _)) => {
+                client.set_nonblocking(false)?;
+                if let Some(mut action) = receive(&client, &endpoint.token) {
+                    #[cfg(windows)]
+                    updates.handle(&mut action);
+                    if !matches!(action, Action::State) {
+                        speaker.stop();
+                    }
+                    if matches!(action, Action::Voice(true)) && !speaker.enable() {
+                        action = Action::Voice(false);
+                    }
+                    let stop = matches!(action, Action::Stop);
+                    let now = offset + start.elapsed().as_millis() as u64;
+                    if let Action::Watch(on) = action {
+                        watcher.enable(on)
+                    }
+                    let force = !matches!(action, Action::State) || engine.alert_due(now);
+                    if watcher.poll(&mut engine, now, force) {
+                        speaker.stop();
+                    }
+                    let mut snapshot = engine.update_ms(action, now);
+                    #[cfg(windows)]
+                    snapshot.update.clone_from(&updates.status);
+                    let mut line = serde_json::to_vec(&snapshot)?;
+                    line.push(b'\n');
+                    let _ = client.write_all(&line);
+                    if stop {
+                        break;
+                    }
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                engine.tick_ms(now);
+                std::thread::sleep(Duration::from_millis(75));
+            }
+            Err(e) => return Err(e),
+        }
+        if let Some(line) = engine.speech.take() {
+            speaker.say(&line);
+        }
+        #[cfg(windows)]
+        if let Some(icon) = tray.as_mut() {
+            icon.sync(engine.muted(), updates.ready())
+        }
+    }
+    speaker.stop();
+    #[cfg(windows)]
+    drop(tray);
+    let _ = fs::remove_file(file);
+    drop(lock);
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let mut args = std::env::args().skip(1);
+    let action = match args.next().as_deref() {
+        None => return serve(false),
+        Some("--inherit-idle") => return serve(true),
+        Some("--audit") => {
+            return poe2::log::audit(std::path::Path::new(&args.next().unwrap_or_default()));
+        }
+        Some("--status") => Action::State,
+        Some("--stop") => Action::Stop,
+        Some("--send") => serde_json::from_str(&args.next().unwrap_or_default())?,
+        _ => {
+            return Err(io::Error::other(
+                "Use --audit <Client.txt>, --status, --stop or --send <JSON>",
+            ));
+        }
+    };
+    println!("{}", serde_json::to_string(&invoke(action)?)?);
+    Ok(())
+}

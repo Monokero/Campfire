@@ -1,0 +1,415 @@
+import { useEffect, useRef, useState } from 'react'
+import { invoke } from '@tauri-apps/api/core'
+import {
+  BookOpen,
+  Check,
+  ChevronRight,
+  Circle,
+  Compass,
+  ExternalLink,
+  MapPinned,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react'
+import type { Action, Session } from './api'
+import data from '../data/poe2-cn.json'
+import './atlas.css'
+
+type Props = { s: Session; send: (action: Action, value?: string) => void }
+const maps = data.maps
+type Area = (typeof maps)[number]
+type Item = Area['rewards'][number]
+const permanent = maps.flatMap((a) => a.rewards).filter((r) => r.type === '永久')
+const statuses = { unsure: '待核对', pending: '还没领', done: '已完成', skipped: '跳过' }
+const byKey = (key: string) => maps.find((m) => m.rewards.some((r) => r.key === key))
+const current = (s: Session) => maps.find((a) => a.name === s.campaign.area)
+const active = (s: Session) => {
+  const here = current(s)
+  return here && here.kind !== '城镇' ? here : byKey(s.campaign.next) || byKey(s.campaign.focus) || here
+}
+const done = (s: Session, items: Item[]) =>
+  items.filter((r) => s.campaign.marks[r.key] === 'done').length
+const label = (s: Session, r: Item) => statuses[s.campaign.marks[r.key] || 'unsure']
+function Reference({ page, title }: { page: string; title: string }) {
+  const [failed, fail] = useState(false)
+  const url = 'https://poe2db.tw/cn/' + page
+  return (
+    <>
+      {failed ? (
+        <code>{url}</code>
+      ) : (
+        <button
+          className="ref"
+          title={url}
+          onClick={() => invoke('reference', { page }).catch(() => fail(true))}
+        >
+          {title}
+          <ExternalLink />
+        </button>
+      )}
+    </>
+  )
+}
+function Status({ r, s, send }: Props & { r: Item }) {
+  return (
+    <div className="checks" role="group" aria-label={r.title + '的状态'}>
+      {Object.entries(statuses).map(([k, v]) => (
+        <button key={k} aria-pressed={v === label(s, r)} onClick={() => send('mark', r.key + ':' + k)}>
+          {v}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function MapReason({ s }: { s: Session }) {
+  const key = s.campaign.next
+  const a = byKey(key)
+  const r = a?.rewards.find((r) => r.key === key)
+  if (!a || !r) return null
+  return (
+    <div className="map-reason">
+      {a.name} · {r.title}
+      <br />
+      {s.campaign.marks[key] === 'pending' ? '你已标记还没领' : '本局到过，领取情况未知'}
+    </div>
+  )
+}
+
+export function MapSummary({ s, send }: Props) {
+  const [browse, setBrowse] = useState<Area>()
+  const c = s.campaign
+  const zone = active(s)
+  const r =
+    zone?.rewards.find((x) => x.key === c.next) ||
+    zone?.rewards.find((x) => x.key === c.focus) ||
+    zone?.rewards[0]
+  if (!c.profile)
+    return <section className="block subtle">请完全退出旧版后台，再打开新版地图清单。</section>
+  return (
+    <section className="block atlas-summary">
+      <div className="row">
+        <h2>
+          <MapPinned />
+          地图清单
+        </h2>
+        <button className="watch" onClick={() => setBrowse(zone || maps[0])}>
+          全部 {maps.length} 图
+        </button>
+      </div>
+      <button className="zone-card" onClick={() => setBrowse(zone || maps[0])}>
+        <span className="row">
+          <b>{zone?.name || '一、二章地图'}</b>
+          <ChevronRight />
+        </span>
+        <span>
+          {r ? r.title + ' · ' + r.value : zone?.tip || '按区域查看永久奖励与容易错过的支线。'}
+        </span>
+        {r && (
+          <span className="zone-state">
+            {label(s, r)}
+            {zone && zone.rewards.length > 1 ? ' · 本图共 ' + zone.rewards.length + ' 项' : ''}
+          </span>
+        )}
+      </button>
+      {r && (
+        <div className="row contextual">
+          <button onClick={() => send('clue', r.key)}>
+            <Sparkles />
+            给个线索
+          </button>
+          <button
+            onClick={() => send('mark', r.key + (c.marks[r.key] === 'done' ? ':unsure' : ':done'))}
+          >
+            {c.marks[r.key] === 'done' ? '撤销完成' : '确认完成'}
+          </button>
+        </div>
+      )}
+      <div className="row subtle">
+        <span>档案 {c.profile} · 永久奖励</span>
+        <strong>
+          {done(s, permanent)} / {permanent.length}
+        </strong>
+      </div>
+      {c.saveError && (
+        <p role="alert" className="warning">
+          进度暂时只能保留在本局，请检查本地存档。
+        </p>
+      )}
+      {browse && <Atlas s={s} send={send} initial={browse} close={() => setBrowse(undefined)} />}
+    </section>
+  )
+}
+
+function Atlas({ s, send, initial, close }: Props & { initial: Area; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [act, chapter] = useState(initial.act)
+  const [filter, mode] = useState('全部')
+  const [text, search] = useState('')
+  const [selected, select] = useState(initial)
+  const c = s.campaign
+  const query = text.trim().toLowerCase()
+  const items = maps
+    .filter((a) => a.act === act)
+    .flatMap((a) => a.rewards)
+    .filter((r) => r.type === '永久')
+  const visible = maps.filter(
+    (a) =>
+      (query
+        ? [a.name, a.tip, ...a.rewards.flatMap((r) => [r.title, r.value, r.answer])]
+            .join(' ')
+            .toLowerCase()
+            .includes(query)
+        : a.act === act) &&
+      (filter === '全部' ||
+        (filter === '永久' && a.rewards.some((r) => r.type === '永久')) ||
+        (filter === '到过' && c.visited.includes(a.name)) ||
+        (filter === '待办' &&
+          a.rewards.some(
+            (r) => c.marks[r.key] === 'pending' || (c.visited.includes(a.name) && !c.marks[r.key]),
+          ))),
+  )
+  const area = visible.includes(selected) ? selected : visible[0]
+  const list = useRef<HTMLDivElement>(null)
+  const detail = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = ref.current!
+    el.showModal()
+    return () => el.close()
+  }, [])
+  useEffect(() => {
+    if (detail.current) detail.current.scrollTop = 0
+    const node = list.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')
+    if (node && list.current) {
+      const box = node.getBoundingClientRect(),
+        frame = list.current.getBoundingClientRect()
+      if (box.y < frame.y || box.bottom > frame.bottom) list.current.scrollTop += box.y - frame.y - 8
+    }
+  }, [area, act, filter, query])
+  function go(a: Area) {
+    mode('全部')
+    chapter(a.act)
+    search('')
+    select(a)
+  }
+  function jump(key: string) {
+    const a = byKey(key)
+    if (a) go(a)
+  }
+  return (
+    <dialog
+      className="atlas"
+      aria-label="一、二章地图清单"
+      ref={ref}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <div className="atlas-shell">
+        <div className="atlas-head row">
+          <div className="atlas-brand">
+            <MapPinned />
+            <h2>地图清单</h2>
+            <span>国服 {data.version}</span>
+          </div>
+          <div className="atlas-tools">
+            <label title="切换游戏角色后，手动选择对应的档案">
+              本机档案
+              <select
+                aria-label="本机档案"
+                value={c.profile}
+                onChange={(e) => send('profile', e.target.value)}
+              >
+                {[1, 2, 3].map((n) => (
+                  <option key={n} value={n}>
+                    档案 {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="square" aria-label="关闭地图清单" onClick={close}>
+              <X />
+            </button>
+          </div>
+        </div>
+        <div className="atlas-body">
+          <nav aria-label="选择地图">
+            <div className="chapter-tabs">
+              {[1, 2].map((n) => (
+                <button
+                  key={n}
+                  aria-pressed={!query && n === act}
+                  onClick={() => go(maps.find((m) => m.act === n)!)}
+                >
+                  {n === 1 ? '第一章' : '第二章'}
+                </button>
+              ))}
+            </div>
+            <label className="atlas-search">
+              <Search />
+              <input
+                placeholder="搜两章地图、奖励或首领"
+                aria-label="搜索地图与奖励"
+                value={text}
+                onChange={(e) => {
+                  search(e.target.value)
+                  mode('全部')
+                }}
+              />
+              {text && (
+                <button aria-label="清空搜索" onClick={() => search('')}>
+                  <X />
+                </button>
+              )}
+            </label>
+            <div className="atlas-filters">
+              {['全部', '永久', '到过', '待办'].map((f) => (
+                <button key={f} aria-pressed={f === filter} onClick={() => mode(f)}>
+                  {f}
+                </button>
+              ))}
+            </div>
+            <div className="zone-list" ref={list}>
+              {visible.map((a) => {
+                const finished = !!a.rewards.length && done(s, a.rewards) === a.rewards.length
+                return (
+                  <button key={a.name} aria-current={a === area} onClick={() => select(a)}>
+                    {finished ? <Check /> : c.visited.includes(a.name) ? <Compass /> : <Circle />}
+                    <span>{a.name}</span>
+                    <small>
+                      {a.rewards.some((r) => c.marks[r.key] === 'pending')
+                        ? '未领'
+                        : finished
+                          ? '已完成'
+                          : a.rewards.some((r) => r.type === '永久')
+                            ? '永久'
+                            : a.rewards[0]?.type || a.kind}
+                    </small>
+                  </button>
+                )
+              })}
+              {!visible.length && <p>没有符合条件的地图</p>}
+            </div>
+          </nav>
+          <section className="zone-detail" ref={detail}>
+            {area ? (
+              <>
+                <div className="row subtitle">
+                  <span>
+                    第 {area.act} 章　/　{area.kind}
+                  </span>
+                  <span>
+                    {area === current(s)
+                      ? s.sensing.historical
+                        ? '监听前的记录'
+                        : '最近进入'
+                      : c.visited.includes(area.name)
+                        ? '本局到过'
+                        : '本局暂无进入记录'}
+                  </span>
+                </div>
+                <h1>{area.name}</h1>
+                <div className="atlas-tip">
+                  <BookOpen />
+                  <div>
+                    <b>容易错过</b>
+                    <p>{area.tip}</p>
+                  </div>
+                </div>
+                {area.rewards.map((r) => (
+                  <section className="entry-detail" key={r.key}>
+                    <div className="row">
+                      <h3>{r.title}</h3>
+                      <small>{r.type}</small>
+                    </div>
+                    <strong>{r.value}</strong>
+                    {r.key === 'vows' && (
+                      <div className="prereq">
+                        {['kabala', 'sun'].map((k) => (
+                          <button key={k} onClick={() => jump(k)}>
+                            {c.marks[k] === 'done' ? <Check /> : <Circle />}
+                            {byKey(k)?.name}的遗物
+                            <ChevronRight />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {(r.key === 'kabala' || r.key === 'sun') && (
+                      <button className="route" onClick={() => jump('vows')}>
+                        查看巨人之谷的最终奖励 <ChevronRight />
+                      </button>
+                    )}
+                    <details className="walkthrough">
+                      <summary>查看领取步骤</summary>
+                      <p>{r.answer}</p>
+                    </details>
+                    <Status r={r} s={s} send={send} />
+                    <div className="row">
+                      <button
+                        className="route"
+                        onClick={() => {
+                          send('clue', r.key)
+                          close()
+                        }}
+                      >
+                        <Sparkles />
+                        让篝火引导我
+                      </button>
+                      <Reference page={r.source} title="核对奖励" />
+                    </div>
+                  </section>
+                ))}
+                {!area.rewards.some((r) => r.type === '永久') && (
+                  <p className="no-bonus">
+                    这张图没有查到独立的常规永久属性或天赋奖励。
+                    {['条件', '赛季'].includes(area.kind) ? '仅在对应任务开放时参考。' : ''}
+                  </p>
+                )}
+                <div className="source-list">
+                  <span>PoE2DB 简中 · {data.verified}</span>
+                  <Reference page={area.slug} title="区域资料" />
+                  <Reference
+                    page={area.kind === '赛季' ? 'Varric' : 'Act_' + area.act}
+                    title={area.kind === '赛季' ? '瓦瑞克记录' : '章节路线'}
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="atlas-empty">
+                <Compass />
+                <h3>{filter === '待办' ? '本章暂时没有待办' : '没找到这张图'}</h3>
+                <p>到过但未勾选的项目与你标记还没领的项目会列入待办。历史日志不计入本局。</p>
+                <button onClick={() => go(initial)}>返回全部地图</button>
+              </div>
+            )}
+          </section>
+        </div>
+        <div className="atlas-bottom row">
+          <span>
+            {c.saveError
+              ? '保存失败 · 仅本局有效'
+              : '档案 ' +
+                c.profile +
+                ' · 第 ' +
+                act +
+                ' 章永久奖励 ' +
+                done(s, items) +
+                ' / ' +
+                items.length +
+                '　·　换角色请手动切换档案'}
+          </span>
+          <label title="开启后只在回城时询问本局去过的永久奖励，明确标记未领的事项仍会提醒。">
+            <input
+              type="checkbox"
+              checked={c.autoCheck}
+              onChange={(e) => send('auto_check', e.target.checked ? 'on' : 'off')}
+            />{' '}
+            回城核对可能遗漏的奖励
+          </label>
+        </div>
+      </div>
+    </dialog>
+  )
+}

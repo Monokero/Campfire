@@ -1,0 +1,20 @@
+[package]
+name = "campfire-core"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+campfire-protocol.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+getrandom = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Threading","Win32_Storage_FileSystem","Win32_System_WindowsProgramming"] }
+tray-icon = { version = "0.27.0", default-features = false }
+windows = { version = "0.62.2", features = ["Win32_Media_Speech", "Win32_System_Com", "Win32_System_SystemInformation"] }
+
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres = "0.3.7"

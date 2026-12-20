@@ -1,0 +1,16 @@
+.tools/
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.log
+Client.txt
+*.local
+.vscode/
+*.tsbuildinfo
+portable/
+/release/
+*.pfx
+*.pem
+*.key
+.env

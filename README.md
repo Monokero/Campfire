@@ -1,0 +1,85 @@
+# 篝火 Campfire
+
+Windows x64 桌面试用版 0.4.0。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+
+**[下载 Windows x64 最新版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
+
+## 第一次使用
+
+1. 将压缩包里的全部文件解压到自己有写入权限的独立文件夹，双击 `campfire.exe`。请保留同目录的后台程序与随附说明。需要 Windows 10/11 x64 和 Microsoft Edge WebView2，更新功能使用系统自带的 Windows PowerShell 5.1。
+2. 在 WeGame 启动游戏。看到「日志监听中」后，试着切一次地图，再问「我现在在哪？」。每位玩家的进度、设置和对话均留在自己的电脑上。
+3. 如果已在运行 0.3.x，请在托盘里完全退出旧版，随后打开新版。结束本局会清空临时对话与约定，已勾选的地图奖励保留。
+
+## 更新
+
+官方便携版在启动时及后台每隔约 3 分钟向 GitHub Releases 检查稳定版。发现新版时自动下载到当前用户的本地缓存，校验发布签名、文件长度与 SHA-256。请求不附带游戏日志、角色或对话。GitHub 不可达时仍能玩，稍后会重试。
+
+新版就绪后，底栏与托盘会提示。只有在工作台选择「更新并重启」并确认后才会替换文件、结束本局并重开篝火。选「稍后再说」或完全退出均不会安装。设环境变量 `CAMPFIRE_UPDATES=off` 后重新启动可禁用检查。自行构建的开发版默认不检查。构建和签名步骤见 [版本发布说明](docs/release.md)。
+
+## 系统托盘
+
+启动后在 Windows 任务栏右下角找橙色篝火图标，也可以展开「∧」查看。左键打开或唤回工作台，右键可静音、恢复主动提醒或完全退出。关闭工作台后图标保留，后台按当前设置继续运行。完全退出会结束本局，已勾选的地图进度仍保存在本机。
+
+## 地图知识与遗漏核对
+
+打开「全部 50 图」，按章节选择或跨章搜索。9 项常规永久奖励计入进度，功能、前置材料和升华单独核对。查看 [逐图手册与资料来源](docs/poe2-act1-2.md)。资料来自 PoE2DB 简中区域与任务数据，赛季、条件区域只供参考。清单、填报与问答均可离线使用。只有点资料链接才用浏览器打开对应的简中网页。
+
+data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-doc.cjs 生成手册，并重新编译 Rust 和前端。crates/core/src/journal.rs 处理匹配、进度、候选和引导。src/Atlas.tsx 提供清单。地图名和区域代码都匹配才能建立本局访问记录，点数和击败日志一律不推定奖励状态。
+
+玩家选择三个本机档案之一。游戏内切角色后需手动换档。LocalAppData/Campfire/v1/poe2-progress-v1.json 仅保存档案编号、自动核对开关与奖励代号对应的勾选状态。文件不可读时保留旧文件并显示保存失败。新一局或退出不清除勾选，选择「待核对」可撤销单项记录。测试会话改用 CAMPFIRE_DATA_DIR。
+
+## 实时感知
+
+启动时只在本机固定盘检查 `\WeGameApps\rail_apps\流放之路：降临(2002052)\logs\Client.txt`，多个副本时优先读取最近写入的文件。自定义安装目录可以通过环境变量 `CAMPFIRE_POE2_LOG` 指定完整日志路径，设为 `off` 可暂停启动。左侧「暂停监听」在本次后台会话生效，暂停期间可手动报点。重新启用只回顾历史，跳过停用期间的提醒。设置 `CAMPFIRE_DATA_DIR` 的测试会话默认暂停。
+
+启动时最多检查最后 512 KiB。右侧单列监听前最近 4 条摘要，不加入本局计数。切图自动撤销播报，只有加载完成的克里费尔营地、阿杜拉的商队与众神高原能触发自动回城。确认满 8 秒才检查约定、手动奖励提醒、同区多次阵亡和地图核对。其余区域一律不作安全区。手动报点可补充或覆盖位置，后续新切图会恢复自动感知。
+
+日志里角色名仅在解析时比较，使用随机化的临时指纹关联同一客户端的升级与阵亡。缺少对应升级记录时只记一次待核对事件，玩家可以手动补记。日志无法可靠确定当前角色、战斗状态和永久奖励进度。输入「我在哪」「我几级了」或「刚才发生了什么」可本地回看。聊天、原文、服务器地址、角色名不会出现在日志摘要或发送给模型。只主动向本机模型分享已选用的普通对话和阵亡次数。
+
+## 开始
+
+在这台机器上直接打开 `portable/campfire.exe`。两个 exe 需要放在一起。关闭窗口只关前端。用右上角电源按钮结束后台，或在项目目录用 PowerShell 执行 `& .\portable\campfire-core.exe --stop`。便携包没有签名；没有安装系统服务或设置自启动。
+
+| 路径 | 职责 |
+|---|---|
+| crates/core/src/engine.rs | 本地规则、状态、计时、暂停和事件记录 |
+| crates/core/src/poe2.rs | 第一个游戏适配器及中文引导内容 |
+| crates/core/src/poe2/log.rs、watch.rs | 国服系统行解码、加载配对、本地日志增量读取 |
+| crates/core/src/voice.rs | 可选 Windows SAPI 主动提醒朗读 |
+| crates/core/src/tray.rs、crates/protocol/src/desktop.rs | Windows 托盘图标、菜单和同一会话的工作台定位 |
+| crates/core/src/model.rs | 可选本机 Ollama 自由问答，不得操作游戏 |
+| crates/protocol | 消息类型、回环端口发现与本机客户端 |
+| src-tauri | Tauri 2 窗口生命周期、启动和连接后台 |
+| src | React + TypeScript 三栏工作台 |
+
+## 本地构建
+
+依赖 Windows x64、MSVC C++ 构建工具和 Windows SDK、WebView2、Node.js 22.12+ 或 24、Rust stable MSVC。仓库外的新检出需要自行提供工具链。此电脑的 Rust 位于被忽略的 `.tools` 目录，脚本只在进程内设置路径。构建前请完全退出当前便携版。
+
+```powershell
+npm.cmd run desktop
+.\portable\campfire.exe
+```
+
+构建脚本依次执行 npm ci、TypeScript 检查、Vite 构建、Rust 核心测试和 release 构建。已安装前端依赖时可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -SkipInstall`。Rust 直接使用 Cargo 和 tauri-build 嵌入 dist。浏览器单开 Vite 不具备 Tauri IPC。锁文件均已提交。
+
+## 运行与验证
+
+`pwsh -NoProfile -File scripts/tray-smoke.ps1 portable` 在交互式 Windows 桌面上启动隔离的测试后台。脚本向测试实例发送托盘回调，核验图标注册、打开、最小化恢复、关窗驻留、静音、重开和完全退出。回调消息号与窗口类名来自当前锁定的 tray-icon 版本，升级该依赖时需重新核对。
+
+`node scripts/log-smoke.cjs` 使用无头 Edge、构建后的 React 和真实后台，替换 Tauri 调用桥，自动验证脱敏模拟日志、暂停恢复、去重、回城取消、提醒和两种窗口尺寸。`.\portable\campfire-core.exe --audit '完整的日志路径' | Out-String` 独立统计文件中的完整行，不连接运行中的会话，不导出内容。
+
+在项目根目录运行 `node scripts/smoke.cjs` 可验证 portable 里的成品。脚本仅对测试子进程启用 WebView2 本地调试，使用独立的临时会话，检查回城撤销、专注模式、关窗计时、重新连接和退出后台。需要交互式 Windows 桌面。截图仅保存在被 Git 忽略的 `.tools` 下。
+
+- 本机 TCP 仅绑定 127.0.0.1，系统分配临时端口。每次启动生成连接令牌，文件与单实例锁位于当前用户 LocalAppData 下的 Campfire/v1。会话与游戏日志摘要只存在内存，勾选另存本机。令牌文件不应共享。独立测试用 CAMPFIRE_DATA_DIR 隔离。
+- 启动桌面后，命令行使用 `campfire-core.exe --status` 查看快照，用 `--send` 加 JSON 操作报点。状态会在没有任何窗口和请求时继续推进。
+- 一次跟踪一个角色、一条自定义约定、一项通用手动奖励和多项地图进度。新约定替换旧约定。按「切换区域」清零同区死亡；单纯回城再进图沿用原区域。重复点击同秒死亡会合并。按「新一局」清空局内信息，保留语音、静音和模型设置。仅展示最近 60 条各类记录。
+- 默认只有本地固定引导，不能解释所有自由问题。可在对话框下方输入运行中的 Ollama 本地模型名，仅自定义问题才访问本机服务。超时 45 秒；场景变化后丢弃旧回复。该版本使用 Windows 系统 curl 和 [Ollama chat 接口](https://docs.ollama.com/api/chat)，无需填写云密钥。请勿将端口转发至外部。未集成语音输入、截图、PoB 或交易服务。
+- Windows 朗读只播报主动提醒，初始关闭，优先使用系统慧慧语音，找不到时尝试默认语音。手动操作会停止当前播报。后台只记录一次提醒，未启用朗读时关窗后需要重开才看到。
+- 手动验收按试用说明执行。测试自动覆盖不明状态不误报、八秒边界、取消、过期、同区死亡、优先级、冷却、静音和模型上下文。数值阈值仍需真人游戏校准。
+
+## 许可与来源
+
+Copyright © 2026 Monokero 和篝火贡献者。原创代码以 [GNU GPL 3.0](LICENSE)（GPL-3.0-only）发布。每次发行均提供对应版本的 Git 源码标签。欢迎提交修复与体验反馈，请勿在公开 Issue 中粘贴个人日志、角色名或本机连接令牌。
+
+篝火为非官方玩家工具，与 Grinding Gear Games、腾讯及 WeGame 无隶属关系。游戏名称、商标等权利归各自权利人。地图与任务资料参考 [PoE2DB 简中站](https://poe2db.tw/cn/)，每张图的来源见 [逐图手册](docs/poe2-act1-2.md)。第三方组件遵循各自的许可，发行包内附 THIRD-PARTY-NOTICES.txt。

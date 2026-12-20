@@ -1,0 +1,761 @@
+{
+  "version": "1.0",
+  "verified": "2026-12-20",
+  "maps": [
+    {
+      "name": "污流河畔",
+      "slug": "The_Riverbank",
+      "act": 1,
+      "ids": [
+        "G1_1"
+      ],
+      "kind": "剧情",
+      "tip": "第一颗技能宝石在沿途的大箱子里。打完浮肿的伐木工，先去营地交任务。",
+      "rewards": []
+    },
+    {
+      "name": "克里费尔营地",
+      "slug": "Clearfell_Encampment",
+      "act": 1,
+      "ids": [
+        "G1_town"
+      ],
+      "kind": "城镇",
+      "tip": "带着鲁特琴就找乌娜，带着锻造工具就找蓝礼。打完伯爵再跟兜帽密师谈出发。",
+      "rewards": []
+    },
+    {
+      "name": "克里费尔",
+      "slug": "Clearfell",
+      "act": 1,
+      "ids": [
+        "G1_2"
+      ],
+      "kind": "剧情",
+      "tip": "通往泥穴的岔路和贝拉是两件事。准备去韧木森林前，核对一下冰抗。",
+      "rewards": [
+        {
+          "key": "wolf",
+          "type": "永久",
+          "title": "冬狼之首",
+          "value": "冰霜抗性 +10%",
+          "ask": "打完贝拉之后，冰抗那项亮了吗？",
+          "hint": "先找区域里的狼群和冰霜首领。",
+          "answer": "击败腐败兽群的贝拉，拾取并使用冬狼之首。核对角色的冰霜抗性奖励。",
+          "source": "Quest"
+        }
+      ]
+    },
+    {
+      "name": "泥穴",
+      "slug": "Mud_Burrow",
+      "act": 1,
+      "ids": [
+        "G1_3"
+      ],
+      "kind": "支线",
+      "tip": "沿洞穴找暴噬虫，回营地交「四野皆危」领辅助宝石。别把它记成冰抗奖励。",
+      "rewards": []
+    },
+    {
+      "name": "韧木森林",
+      "slug": "The_Grelwood",
+      "act": 1,
+      "ids": [
+        "G1_4"
+      ],
+      "kind": "剧情",
+      "tip": "先在灵魂之树附近找乌娜。被树根挡住时去红谷，拿到符文钉子后还要回来。",
+      "rewards": []
+    },
+    {
+      "name": "红谷",
+      "slug": "The_Red_Vale",
+      "act": 1,
+      "ids": [
+        "G1_5"
+      ],
+      "kind": "剧情",
+      "tip": "三座方尖碑都要检查。最后一座会招来锈污之王，带齐任务物品再回去找蓝礼。",
+      "rewards": []
+    },
+    {
+      "name": "阴森网道",
+      "slug": "The_Grim_Tangle",
+      "act": 1,
+      "ids": [
+        "G1_6"
+      ],
+      "kind": "剧情",
+      "tip": "找通往永恒园林的出口。腐烂的德鲁伊是可选目标，没必要为了永久点数清空这里。",
+      "rewards": []
+    },
+    {
+      "name": "永恒园林",
+      "slug": "Cemetery_of_the_Eternals",
+      "act": 1,
+      "ids": [
+        "G1_7"
+      ],
+      "kind": "剧情",
+      "tip": "两座墓室各有一块钥匙碎片。回纪念之门找拉赫兰，战后记得捡指环。",
+      "rewards": [
+        {
+          "key": "hood",
+          "type": "功能",
+          "title": "唤醒兜帽密师",
+          "value": "鉴定与天赋重置服务",
+          "ask": "营地里已经有人能批量鉴定了吗？",
+          "hint": "先核对两块钥匙碎片和纪念之门。",
+          "answer": "击败拉赫兰，捡起指环，回营地交给乌娜。唤醒兜帽密师后检查鉴定和重置选项。",
+          "source": "Act_1"
+        }
+      ]
+    },
+    {
+      "name": "执政官的地宫",
+      "slug": "Mausoleum_of_the_Praetor",
+      "act": 1,
+      "ids": [
+        "G1_8"
+      ],
+      "kind": "剧情",
+      "tip": "打败德莱文后检查钥匙碎片。如果纪念之门仍打不开，去看伴侣寝宫。",
+      "rewards": []
+    },
+    {
+      "name": "伴侣寝宫",
+      "slug": "Tomb_of_the_Consort",
+      "act": 1,
+      "ids": [
+        "G1_9"
+      ],
+      "kind": "剧情",
+      "tip": "阿辛妮娅持有另一块钥匙碎片。两座墓室不分先后，齐了就回永恒园林。",
+      "rewards": []
+    },
+    {
+      "name": "猎场",
+      "slug": "Hunting_Grounds",
+      "act": 1,
+      "ids": [
+        "G1_11"
+      ],
+      "kind": "剧情",
+      "tip": "去欧甘农地前留意茂棘深林入口。悬铃巨鸦和深林的迷雾之王各有一份奖励。",
+      "rewards": [
+        {
+          "key": "crow",
+          "type": "永久",
+          "title": "悬铃巨鸦",
+          "value": "武器组天赋点 +2",
+          "ask": "去深林之前，悬铃巨鸦的书用过了吗？",
+          "hint": "沿着巨鸦退走的方向追到战斗结束。",
+          "answer": "击败悬铃巨鸦，拾取并使用专精之书。两种点数提示不能相加算成四点。",
+          "source": "Weapon_Set_Passive_Skill_Points"
+        }
+      ]
+    },
+    {
+      "name": "茂棘深林",
+      "slug": "Freythorn",
+      "act": 1,
+      "ids": [
+        "G1_12"
+      ],
+      "kind": "支线",
+      "tip": "大祭坛没反应时，先回头检查沿途的小祭坛。回城还可以找芬恩交「不祥雕像」。",
+      "rewards": [
+        {
+          "key": "mist",
+          "type": "永久",
+          "title": "迷雾之王",
+          "value": "精魂上限 +30",
+          "ask": "还记得大祭坛前的小祭坛清完了吗？",
+          "hint": "先找三座小祭坛，完成后再去大祭坛。",
+          "answer": "完成最后一场仪式，击败迷雾之王并使用宝石盛放徽记。核对精魂上限，别只看当前可用量。",
+          "source": "Quest"
+        }
+      ]
+    },
+    {
+      "name": "欧甘农地",
+      "slug": "Ogham_Farmlands",
+      "act": 1,
+      "ids": [
+        "G1_13_1"
+      ],
+      "kind": "剧情",
+      "tip": "通向村庄的出口很容易先找到。离开前再看一眼乌娜的小屋。",
+      "rewards": [
+        {
+          "key": "lute",
+          "type": "永久",
+          "title": "丢失的鲁特琴",
+          "value": "武器组天赋点 +2",
+          "ask": "乌娜的琴已经交还给她了吗？",
+          "hint": "在农地找乌娜的小屋，先检查琴还在不在任务物品里。",
+          "answer": "从小屋拿琴，回克里费尔营地交给乌娜，使用专精之书。任务表另列 2 点天赋重置点。",
+          "source": "The_Lost_Lute"
+        }
+      ]
+    },
+    {
+      "name": "欧甘村庄",
+      "slug": "Ogham_Village",
+      "act": 1,
+      "ids": [
+        "G1_13_2"
+      ],
+      "kind": "剧情",
+      "tip": "打完惩罚者记得解救平台上的囚犯。村里的工坊还有另一条可选任务。",
+      "rewards": [
+        {
+          "key": "forge",
+          "type": "功能",
+          "title": "寻找熔炉",
+          "value": "解锁分解工作台",
+          "ask": "蓝礼的工作台已经能用了吗？",
+          "hint": "顺路找蓝礼的工坊，检查锻造工具。",
+          "answer": "从工坊带回锻造工具，交给克里费尔营地的蓝礼，核对工作台是否可用。",
+          "source": "Act_1"
+        }
+      ]
+    },
+    {
+      "name": "庄园城壁",
+      "slug": "The_Manor_Ramparts",
+      "act": 1,
+      "ids": [
+        "G1_14"
+      ],
+      "kind": "剧情",
+      "tip": "留意前往欧甘庄园的出口。生命上限奖励在庄园内，城壁不用反复搜索。",
+      "rewards": []
+    },
+    {
+      "name": "欧甘庄园",
+      "slug": "Ogham_Manor",
+      "act": 1,
+      "ids": [
+        "G1_15"
+      ],
+      "kind": "剧情",
+      "tip": "先在上层留意烛火雕像，再去下层找吉恩诺伯爵。离开第一章前回营地核对支线。",
+      "rewards": [
+        {
+          "key": "candle",
+          "type": "永久",
+          "title": "烛火精华",
+          "value": "生命上限 +20",
+          "ask": "见伯爵之前，那座会动的烛火雕像处理了吗？",
+          "hint": "回看庄园第一层的可选首领标记。",
+          "answer": "击败「烛火雕像，活化者」，拾取并使用烛火精华。这份奖励和伯爵分开。",
+          "source": "Quest"
+        }
+      ]
+    },
+    {
+      "name": "失落陵寝",
+      "slug": "Lost_Catacombs",
+      "act": 1,
+      "ids": [
+        "ExpeditionSubArea_Kalguur_Act1"
+      ],
+      "kind": "条件",
+      "tip": "如果接到符文猎手相关任务，查看星辉之仪和宝库目标。没有对应任务时无需专程来找。",
+      "rewards": []
+    },
+    {
+      "name": "盘根幽穴",
+      "slug": "Root_Hollow",
+      "act": 1,
+      "ids": [
+        "G1_10"
+      ],
+      "kind": "条件",
+      "tip": "数据库有该区域和兜帽密师的请求，部分文本标为未使用。仅在任务明确指向时参考。",
+      "rewards": []
+    },
+    {
+      "name": "密林哨所",
+      "slug": "Forest_Outpost",
+      "act": 1,
+      "ids": [
+        "Conquerors_ForestCamp"
+      ],
+      "kind": "赛季",
+      "tip": "先看瓦瑞克的战斗目标，结算后检查他的下一步对话。这场战斗与韧木森林探索分开。",
+      "rewards": []
+    },
+    {
+      "name": "腐化村落",
+      "slug": "Corrupted_Hamlet",
+      "act": 1,
+      "ids": [
+        "Conquerors_Village_Offense"
+      ],
+      "kind": "赛季",
+      "tip": "这是瓦瑞克的进攻战。留意战斗结算和后续对话，别和保卫村庄的场次混淆。",
+      "rewards": []
+    },
+    {
+      "name": "危难村庄",
+      "slug": "Threatened_Village",
+      "act": 1,
+      "ids": [
+        "Conquerors_Village_Defence"
+      ],
+      "kind": "赛季",
+      "tip": "防守场次要看保护目标和战斗结算。它和欧甘村庄的铁匠支线分开。",
+      "rewards": []
+    },
+    {
+      "name": "猩红墓园",
+      "slug": "Crimson_Cemetery",
+      "act": 1,
+      "ids": [
+        "Conquerors_NobleCemetery"
+      ],
+      "kind": "赛季",
+      "tip": "「亡者难安」涉及两名首领。按瓦瑞克的目标确认战斗结束，别回永恒园林找钥匙。",
+      "rewards": []
+    },
+    {
+      "name": "欧甘监狱",
+      "slug": "Ogham_Prison",
+      "act": 1,
+      "ids": [
+        "Conquerors_Prison"
+      ],
+      "kind": "赛季",
+      "tip": "追踪营救囚犯和典狱长的战斗目标，结束后回克里费尔营地找瓦瑞克。",
+      "rewards": []
+    },
+    {
+      "name": "瓦斯提里外沿",
+      "slug": "Vastiri_Outskirts",
+      "act": 2,
+      "ids": [
+        "G2_1"
+      ],
+      "kind": "剧情",
+      "tip": "清掉拦路的摧寨魔，清完最后一波后找扎卡登车。商队是接下来往返各地的据点。",
+      "rewards": []
+    },
+    {
+      "name": "阿杜拉的商队",
+      "slug": "The_Ardura_Caravan",
+      "act": 2,
+      "ids": [
+        "G2_town"
+      ],
+      "kind": "城镇",
+      "tip": "用荒漠地图选目的地。三条路线的任务物品交给扎卡，德莎尔带回的遗书另找岑柏琳。",
+      "rewards": []
+    },
+    {
+      "name": "莫丹采石场",
+      "slug": "Mawdun_Quarry",
+      "act": 2,
+      "ids": [
+        "G2_10_1"
+      ],
+      "kind": "剧情",
+      "tip": "采石场和矿场是两层。工匠的器具、法里顿战争储备可顺路查看，主线继续下矿。",
+      "rewards": []
+    },
+    {
+      "name": "莫丹矿场",
+      "slug": "Mawdun_Mine",
+      "act": 2,
+      "ids": [
+        "G2_10_2"
+      ],
+      "kind": "剧情",
+      "tip": "击败鲁贾后检查里苏的获救和对话进度，再回商队看荒漠地图。",
+      "rewards": [
+        {
+          "key": "risu",
+          "type": "功能",
+          "title": "营救里苏",
+          "value": "商队解锁里苏",
+          "ask": "打完鲁贾，笼子里的人已经出来了吗？",
+          "hint": "先回想首领战后有没有和里苏交谈。",
+          "answer": "击败鲁贾，打开囚笼并与里苏交谈。回商队核对她是否已出现。",
+          "source": "Act_2"
+        }
+      ]
+    },
+    {
+      "name": "叛徒小径",
+      "slug": "Traitors_Passage",
+      "act": 2,
+      "ids": [
+        "G2_2"
+      ],
+      "kind": "剧情",
+      "tip": "直奔哈拉尼之门容易错过封印。想走早期升华路线就先找叛徒贝尔巴拉。",
+      "rewards": [
+        {
+          "key": "coin",
+          "type": "前置",
+          "title": "大权在握",
+          "value": "贝尔巴拉硬币",
+          "ask": "想在第二章升华的话，硬币拿到了吗？",
+          "hint": "沿封印找可选首领，别只跟着出口走。",
+          "answer": "击败叛徒贝尔巴拉并拾取硬币。按任务指引回商队，在荒漠地图上找丝克玛试炼。",
+          "source": "Ascent_to_Power"
+        }
+      ]
+    },
+    {
+      "name": "哈拉尼之门",
+      "slug": "The_Halani_Gates",
+      "act": 2,
+      "ids": [
+        "G2_3",
+        "G2_3a",
+        "G2_3s"
+      ],
+      "kind": "剧情",
+      "tip": "在关卡前召唤并保护艾萨拉。第一次碰到沙暴就回商队推进号角任务，拿齐材料再来。",
+      "rewards": []
+    },
+    {
+      "name": "丝克玛试炼",
+      "slug": "Trial_of_the_Sekhemas",
+      "act": 2,
+      "ids": [
+        "G2_13",
+        "Sanctum_1",
+        "Sanctum_1_Foyer_1",
+        "Sanctum_1_Foyer_2",
+        "Sanctum_1_Foyer_3",
+        "Sanctum_2",
+        "Sanctum_2_Foyer_1",
+        "Sanctum_2_Foyer_2",
+        "Sanctum_2_Foyer_3",
+        "Sanctum_3",
+        "Sanctum_3_Foyer_1",
+        "Sanctum_3_Foyer_2",
+        "Sanctum_3_Foyer_3",
+        "Sanctum_4",
+        "Sanctum_4_Foyer_1",
+        "Sanctum_4_Foyer_2",
+        "Sanctum_4_Foyer_3"
+      ],
+      "kind": "试炼",
+      "tip": "硬币是入场凭证。通过第一层之后还有升华祭坛，离开前确认已与它互动。",
+      "rewards": [
+        {
+          "key": "ascend",
+          "type": "升华",
+          "title": "首次升华",
+          "value": "首次可获 2 点升华点数",
+          "ask": "通过第一层后，有没有点过升华祭坛？",
+          "hint": "检查试炼终点的祭坛和升华天赋栏。",
+          "answer": "用硬币开始试炼，通过第一层并与升华祭坛互动，完成首次升华。若已通过别的路线取得首轮点数，不能重复领。",
+          "source": "Ascendancy_Points"
+        }
+      ]
+    },
+    {
+      "name": "克斯",
+      "slug": "Keth",
+      "act": 2,
+      "ids": [
+        "G2_4_1"
+      ],
+      "kind": "剧情",
+      "tip": "两件事要分开核对。女王的专精之书和部族遗物是不同目标，通往失落之城的路也在这里。",
+      "rewards": [
+        {
+          "key": "queen",
+          "type": "永久",
+          "title": "狂蟒女王卡芭菈",
+          "value": "武器组天赋点 +2",
+          "ask": "女王的专精之书已经用了吗？",
+          "hint": "先看克斯的可选首领标记，部族遗物不能替代这本书。",
+          "answer": "击败狂蟒女王卡芭菈，捡起并使用专精之书。另行检查远古誓言的遗物。",
+          "source": "Weapon_Set_Passive_Skill_Points"
+        },
+        {
+          "key": "kabala",
+          "type": "前置",
+          "title": "卡芭菈部族遗物",
+          "value": "远古誓言 · 部件之一",
+          "ask": "卡芭菈部族遗物在包里，还是已放到祭台上了？",
+          "hint": "先核对任务物品和巨人之谷的祭台。",
+          "answer": "优先在克斯清怪找卡芭菈部族遗物。和遗迹深坑的烈日部族遗物配对，放入巨人之谷的盟誓之台。",
+          "source": "Quest"
+        }
+      ]
+    },
+    {
+      "name": "失落之城",
+      "slug": "The_Lost_City",
+      "act": 2,
+      "ids": [
+        "G2_4_2"
+      ],
+      "kind": "剧情",
+      "tip": "顺路可看拱廊和鎏金密室。主线要下到掩埋的殿堂，别在这一层等水之精华。",
+      "rewards": []
+    },
+    {
+      "name": "掩埋的殿堂",
+      "slug": "Buried_Shrines",
+      "act": 2,
+      "ids": [
+        "G2_4_3"
+      ],
+      "kind": "剧情",
+      "tip": "可顺路看元素供品。击败阿扎瑞安后继续找水之女神和火焰机关，拿到水之精华再走。",
+      "rewards": []
+    },
+    {
+      "name": "长毛象荒原",
+      "slug": "Mastodon_Badlands",
+      "act": 2,
+      "ids": [
+        "G2_5_1"
+      ],
+      "kind": "剧情",
+      "tip": "主线去遗迹深坑。遇到深渊裂缝时可另走暗光走廊，别把两条路线当成同一个目标。",
+      "rewards": []
+    },
+    {
+      "name": "遗迹深坑",
+      "slug": "The_Bone_Pits",
+      "act": 2,
+      "ids": [
+        "G2_5_2"
+      ],
+      "kind": "剧情",
+      "tip": "打完首领记得带走长毛象獠牙。烈日部族遗物是另一件东西，单独检查任务栏。",
+      "rewards": [
+        {
+          "key": "sun",
+          "type": "前置",
+          "title": "烈日部族遗物",
+          "value": "远古誓言 · 部件之二",
+          "ask": "拿到獠牙时，另一个任务物品也找到了吗？",
+          "hint": "检查烈日部族遗物是否在包里或已放上祭台。",
+          "answer": "在遗迹深坑清怪找烈日部族遗物。獠牙用于主线，遗物要带去巨人之谷。",
+          "source": "Quest"
+        }
+      ]
+    },
+    {
+      "name": "暗光走廊",
+      "slug": "Lightless_Passage",
+      "act": 2,
+      "ids": [
+        "Abyss_Intro"
+      ],
+      "kind": "条件",
+      "tip": "沿深渊支线继续找灵魂之井。只进入走廊不会解锁揭示词缀的功能。",
+      "rewards": []
+    },
+    {
+      "name": "灵魂之井",
+      "slug": "The_Well_of_Souls",
+      "act": 2,
+      "ids": [
+        "Abyss_Hub"
+      ],
+      "kind": "条件",
+      "tip": "找到井后还要亲自使用一次，再核对「灵魂之井」是否完成。",
+      "rewards": [
+        {
+          "key": "well",
+          "type": "功能",
+          "title": "使用灵魂之井",
+          "value": "解锁揭示渎灵词缀",
+          "ask": "走到井边以后，实际用过井了吗？",
+          "hint": "从长毛象荒原的深渊支线进入暗光走廊。",
+          "answer": "穿过暗光走廊找到灵魂之井，按任务提示使用它，确认揭示渎灵词缀的功能已开放。",
+          "source": "The_Well_of_Souls"
+        }
+      ]
+    },
+    {
+      "name": "巨人之谷",
+      "slug": "Valley_of_the_Titans",
+      "act": 2,
+      "ids": [
+        "G2_6"
+      ],
+      "kind": "剧情",
+      "tip": "开路的封印与盟誓之台用途不同。路过传送点时先记住祭台位置，缺遗物可以以后再来。",
+      "rewards": [
+        {
+          "key": "vows",
+          "type": "永久",
+          "title": "远古誓言",
+          "value": "咒符栏 +1，另选一项加成",
+          "ask": "两件遗物放好后，选过咒符加成了吗？",
+          "hint": "克斯和遗迹深坑各有一件遗物，祭台就在巨人之谷。",
+          "answer": "将卡芭菈和烈日两件部族遗物放入盟誓之台，选择充能获取提高 30% 或效果持续时间延长 30%。两者都加 1 个咒符栏，只算一份奖励。",
+          "source": "Ancient_Vows"
+        }
+      ]
+    },
+    {
+      "name": "巨人石窟",
+      "slug": "The_Titan_Grotto",
+      "act": 2,
+      "ids": [
+        "G2_7"
+      ],
+      "kind": "剧情",
+      "tip": "打完扎尔马拉斯带走火焰红玉。若材料齐了，回商队找扎卡并在车头吹响号角。",
+      "rewards": []
+    },
+    {
+      "name": "德莎尔",
+      "slug": "Deshar",
+      "act": 2,
+      "ids": [
+        "G2_8",
+        "G2_8a"
+      ],
+      "kind": "剧情",
+      "tip": "被遗弃的恐喙鸟是找信的线索。通往怀念之阶的出口和信件不在同一目标上。",
+      "rewards": [
+        {
+          "key": "letter",
+          "type": "永久",
+          "title": "传统的重负",
+          "value": "武器组天赋点 +2",
+          "ask": "最后的书信交到岑柏琳手里了吗？",
+          "hint": "被遗弃的恐喙鸟是线索，继续找倒下的德卡拉。",
+          "answer": "在德莎尔拾取最后的书信，带回商队交给岑柏琳，使用专精之书。任务表另列 2 点天赋重置点。",
+          "source": "Traditions_Toll"
+        }
+      ]
+    },
+    {
+      "name": "怀念之阶",
+      "slug": "Path_of_Mourning",
+      "act": 2,
+      "ids": [
+        "G2_9_1"
+      ],
+      "kind": "剧情",
+      "tip": "从相连的平台继续去高塔。书信在上一张德莎尔，闪电抗性祭坛在下一张。",
+      "rewards": []
+    },
+    {
+      "name": "德莎尔的高塔",
+      "slug": "The_Spires_of_Deshar",
+      "act": 2,
+      "ids": [
+        "G2_9_2"
+      ],
+      "kind": "剧情",
+      "tip": "祭坛和托古尔是两个目标。进首领战之前，看看地图上有没有尚未互动的神龛。",
+      "rewards": [
+        {
+          "key": "sisters",
+          "type": "永久",
+          "title": "格鲁坎的姐妹",
+          "value": "闪电抗性 +10%",
+          "ask": "高塔里的姐妹神龛点过了吗？",
+          "hint": "找神龛的互动提示，托古尔的击杀记录不能证明领过。",
+          "answer": "在德莎尔的高塔与「格鲁坎的姐妹」互动，核对闪电抗性奖励。无需把首领掉落当成凭证。",
+          "source": "Quest"
+        }
+      ]
+    },
+    {
+      "name": "无畏战车",
+      "slug": "Dreadnought",
+      "act": 2,
+      "ids": [
+        "G2_12"
+      ],
+      "kind": "剧情",
+      "tip": "击败亚曼拉后找艾萨拉完成收尾，再回商队核对任务。进入第三章前可以顺手看一次清单。",
+      "rewards": []
+    },
+    {
+      "name": "无畏战车之痕",
+      "slug": "The_Dreadnoughts_Wake",
+      "ids": [
+        "G2_11"
+      ],
+      "act": 2,
+      "kind": "条件",
+      "tip": "商队相连的过渡区域。若在此落脚，检查荒漠地图与当前追击目标，无需在这里找雷抗祭坛。",
+      "rewards": []
+    },
+    {
+      "name": "巨人之颅",
+      "slug": "Skull_of_the_Titan",
+      "act": 2,
+      "ids": [
+        "ExpeditionSubArea_Kalguur_Act2"
+      ],
+      "kind": "条件",
+      "tip": "地区资料列有远古军械库。看到相关探索目标时再来，别和巨人石窟的红玉混淆。",
+      "rewards": []
+    },
+    {
+      "name": "强盗车队",
+      "slug": "Bandit_Caravan",
+      "act": 2,
+      "ids": [
+        "Conquerors_Caravan"
+      ],
+      "kind": "赛季",
+      "tip": "跟随瓦瑞克调查法里顿强盗。此处是遭遇战，不能当作阿杜拉的商队回城。",
+      "rewards": []
+    },
+    {
+      "name": "设防城门",
+      "slug": "Fortified_Gate",
+      "act": 2,
+      "ids": [
+        "Conquerors_FaridunGates"
+      ],
+      "kind": "赛季",
+      "tip": "关注沃纳斯和战斗结算目标。哈拉尼之门的开门与号角流程在另一张图。",
+      "rewards": []
+    },
+    {
+      "name": "蛇族要塞",
+      "slug": "Serpent_Clan_Stronghold",
+      "act": 2,
+      "ids": [
+        "Conquerors_SerpentClan"
+      ],
+      "kind": "赛季",
+      "tip": "按「降服蛇族」的战斗目标找埃尔扎拉。专精之书对应的是克斯的卡芭菈。",
+      "rewards": []
+    },
+    {
+      "name": "神圣殿堂",
+      "slug": "Sacred_Temple",
+      "act": 2,
+      "ids": [
+        "Conquerors_WaterTemple"
+      ],
+      "kind": "赛季",
+      "tip": "这是保护圣地的战斗。水之精华位于掩埋的殿堂，别在防守地图反复寻找。",
+      "rewards": []
+    },
+    {
+      "name": "旱地水库",
+      "slug": "Arid_Reservoir",
+      "act": 2,
+      "ids": [
+        "Conquerors_FaridunQimah"
+      ],
+      "kind": "赛季",
+      "tip": "按瓦瑞克的战斗目标处理法里顿王子阿兹马迪。结算后检查商队是否有后续对话。",
+      "rewards": []
+    }
+  ]
+}

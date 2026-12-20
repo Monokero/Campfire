@@ -1,0 +1,87 @@
+import { invoke } from '@tauri-apps/api/core'
+
+export type Action =
+  | 'state'
+  | 'check_update'
+  | 'install_update'
+  | 'explore'
+  | 'town'
+  | 'loading'
+  | 'death'
+  | 'pending'
+  | 'collected'
+  | 'skip'
+  | 'unsure'
+  | 'hint'
+  | 'more'
+  | 'answer'
+  | 'quiet'
+  | 'resume'
+  | 'mute'
+  | 'unmute'
+  | 'reset'
+  | 'stop'
+  | 'note'
+  | 'say'
+  | 'voice'
+  | 'watch'
+  | 'clue'
+  | 'mark'
+  | 'profile'
+  | 'auto_check'
+  | 'model'
+export type Line = { at: number; kind: 'coach' | 'user' | 'alert' | 'event' | 'evidence'; text: string }
+export type Session = {
+  update?: string
+  campaign: {
+    profile: number
+    autoCheck: boolean
+    saveError: boolean
+    marks: Record<string, 'done' | 'pending' | 'skipped' | undefined>
+    visited: string[]
+    area: string
+    focus: string
+    next: string
+  }
+  sensing: {
+    status: 'watching' | 'paused' | 'missing' | 'unavailable' | 'reopening' | ''
+    area: string
+    areaLevel: number
+    areaAt: string
+    historical: boolean
+    manual: boolean
+    lastLevel: string
+    loading: boolean
+    events: number
+    recent: { at: string; label: string }[]
+  }
+  session: number
+  game: string
+  elapsed: number
+  location: 'unknown' | 'field' | 'town'
+  reward: 'pending' | 'unsure' | 'done' | 'skipped'
+  note: string
+  deaths: number
+  quietLeft: number
+  muted: boolean
+  waiting: number | null
+  reason: string
+  decision: string
+  voice: boolean
+  model: string
+  thinking: boolean
+  history: Line[]
+  trace: Line[]
+  topic: 'death' | 'reward' | 'gear'
+  level: number
+}
+export const attach = () => invoke<Session>('attach')
+export const dispatch = (type: Action, value?: string) =>
+  invoke<Session>('dispatch', {
+    action:
+      value === undefined
+        ? { type }
+        : { type, value: ['voice', 'watch', 'auto_check'].includes(type) ? value === 'on' : value },
+  })
+export const clock = (secs: number) =>
+  [Math.floor(secs / 60), secs % 60].map((n) => String(n).padStart(2, '0')).join(':')

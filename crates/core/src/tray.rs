@@ -1,0 +1,170 @@
+//! The notification icon belongs to the independent daemon, not the WebView.
+//! Keep Win32's modal popup loop off the timer / log-watching thread.
+use campfire_protocol::{Action, desktop, invoke};
+use std::{
+    env,
+    process::{Child, Command},
+    ptr,
+    sync::mpsc::{self, Sender},
+    thread,
+    time::Duration,
+};
+use tray_icon::{
+    Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
+    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+};
+use windows_sys::Win32::{
+    System::Threading::GetCurrentThreadId,
+    UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, MSG, PostThreadMessageW, TranslateMessage, WM_APP, WM_QUIT,
+    },
+};
+
+const UPDATE: u32 = WM_APP + 1;
+const ICON_ID: u16 = 32512; // tauri-winres::set_icon
+pub struct Tray {
+    thread_id: u32,
+    muted: bool,
+    available: bool,
+    stopped: mpsc::Receiver<()>,
+}
+
+impl Tray {
+    pub fn start(muted: bool) -> Option<Self> {
+        let (ready, started) = mpsc::channel();
+        let (finished, stopped) = mpsc::channel();
+        thread::Builder::new()
+            .name("campfire-tray".into())
+            .spawn(move || {
+                if let Err(err) = run(ready, muted) {
+                    eprintln!("Notification area: {err}");
+                }
+                let _ = finished.send(());
+            })
+            .ok()?;
+        let thread_id = started.recv_timeout(Duration::from_secs(2)).ok()?;
+        Some(Self {
+            thread_id,
+            muted,
+            available: false,
+            stopped,
+        })
+    }
+    pub fn sync(&mut self, muted: bool, available: bool) {
+        if self.muted != muted || self.available != available {
+            // SAFETY: the recipient created its message queue before sending ready.
+            if unsafe {
+                PostThreadMessageW(
+                    self.thread_id,
+                    UPDATE,
+                    usize::from(muted),
+                    available as isize,
+                )
+            } != 0
+            {
+                self.muted = muted;
+                self.available = available;
+            }
+        }
+    }
+}
+
+impl Drop for Tray {
+    fn drop(&mut self) {
+        // SAFETY: WM_QUIT carries no borrowed data. Dropping the tray on its own
+        // thread removes the icon. A menu left open must not prevent daemon exit.
+        unsafe {
+            PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0);
+        }
+        let _ = self.stopped.recv_timeout(Duration::from_millis(600));
+    }
+}
+
+fn open(launched: &mut Option<Child>) -> std::io::Result<()> {
+    if desktop::focus() {
+        return Ok(());
+    }
+    // Coalesce clicks while WebView2 is still starting, even on a slow disk.
+    if let Some(ui) = launched
+        && ui.try_wait()?.is_none()
+    {
+        return Ok(());
+    }
+    let mut exe = env::current_exe()?;
+    exe.set_file_name("campfire.exe");
+    *launched = Some(Command::new(exe).spawn()?);
+    Ok(())
+}
+
+fn labels(muted: bool) -> (&'static str, &'static str) {
+    if muted {
+        ("恢复主动提醒", "篝火 · 已静音")
+    } else {
+        ("静音主动提醒", "篝火 · Campfire")
+    }
+}
+
+fn run(ready: Sender<u32>, mut muted: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let show = MenuItem::new("打开篝火", true, None);
+    let toggle = MenuItem::new(labels(muted).0, true, None);
+    let exit = MenuItem::new("完全退出篝火", true, None);
+    let menu = Menu::with_items(&[&show, &toggle, &PredefinedMenuItem::separator(), &exit])?;
+    let tray = TrayIconBuilder::new()
+        .with_tooltip(labels(muted).1)
+        .with_icon(Icon::from_resource(ICON_ID, Some((32, 32)))?)
+        .with_menu_on_left_click(false)
+        .with_menu_on_right_click(true)
+        .with_menu(Box::new(menu))
+        .build()?;
+    // SAFETY: the tray has created its Win32 window on this thread.
+    ready.send(unsafe { GetCurrentThreadId() })?;
+    let mut launched = None;
+    let mut msg = MSG::default();
+    // SAFETY: MSG lives through translation and dispatch. Null HWND receives
+    // this thread's own window and thread messages, including WM_QUIT.
+    while unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) } > 0 {
+        if msg.hwnd.is_null() && msg.message == UPDATE {
+            muted = msg.wParam != 0;
+            toggle.set_text(labels(muted).0);
+            let available = msg.lParam != 0;
+            show.set_text(if available {
+                "打开篝火 · 新版已下载"
+            } else {
+                "打开篝火"
+            });
+            tray.set_tooltip(Some(if available {
+                "篝火 · 新版已下载，打开后可更新"
+            } else {
+                labels(muted).1
+            }))?;
+            continue;
+        }
+        unsafe {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        for event in TrayIconEvent::receiver().try_iter() {
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            ) {
+                let _ = open(&mut launched);
+            }
+        }
+        for event in MenuEvent::receiver().try_iter() {
+            if event.id() == show.id() {
+                let _ = open(&mut launched);
+            } else if event.id() == toggle.id() {
+                let _ = invoke(if muted { Action::Unmute } else { Action::Mute });
+            } else if event.id() == exit.id() && invoke(Action::Stop).is_ok() {
+                desktop::close_all();
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
+}
