@@ -100,7 +100,9 @@ function Save-Panel([string]$name) {
     $r = [ChecklistProbe]::Rect($window)
     Wait-Check "rendered $name" {
         if ([IO.File]::GetLastWriteTimeUtc($bmp) -le $script:lastFrame) { return $false }
-        $stream = [IO.MemoryStream]::new([IO.File]::ReadAllBytes($bmp))
+        # Wait for Windows to finish replacing the preceding frame.
+        try { $stream = [IO.MemoryStream]::new([IO.File]::ReadAllBytes($bmp)) }
+        catch [IO.IOException] { return $false }
         try {
             $surface = [Drawing.Bitmap]::FromStream($stream)
             try {
@@ -171,8 +173,9 @@ try {
     Add-TestArea 'G2_6' '巨人之谷'
     Wait-Check 'one linked goal' {Test-Height 62}
     Save-Panel 'linked'
-    Add-TestArea 'G1_1' '污流河畔'
+    Add-TestArea 'G1_10' '盘根幽穴'
     Wait-Check 'no objectives' {Test-Height 1}
+    if ((& $exe --status | ConvertFrom-Json).overlay.reason -ne 'empty') {throw 'Expected an empty map'}
     Add-TestArea 'G2_8' '德莎尔'
     Wait-Check 'one new pending' {Test-Height 62}
     Save-Panel 'one'
@@ -212,6 +215,46 @@ try {
     Wait-Check 'restore pending' {(Get-Marks).kabala -eq 'pending'}
     [void](Send-Action 'profile' '1')
     Wait-Check 'profile 1 restored' {Test-Height 1}
+    Add-TestArea 'G1_11' '猎场'
+    Wait-Check 'three Hunting Grounds rows' {Test-Height 114}
+    Save-Panel 'hunting'
+    $script:lastFrame = [IO.File]::GetLastWriteTimeUtc($bmp)
+    Send-RowClick 71
+    Wait-Check 'ritual only' {(Get-Marks).'hunting-ritual' -eq 'done'}
+    $state = & $exe --status | ConvertFrom-Json
+    if ($state.campaign.marks.crow -or $state.campaign.marks.'hunting-dryad' -or
+        $state.campaign.next -ne 'crow' -or $state.overlay.pending -ne 2) {throw 'Ritual affected another row'}
+    Save-Panel 'hunting-undo'
+    Send-RowClick 97
+    Wait-Check 'both gems' {(Get-Marks).'hunting-dryad' -eq 'done'}
+    $m = Get-Marks
+    if ($m.crow -or $m.'hunting-ritual' -ne 'done') {throw 'Dryad affected another row'}
+    Send-RowClick 45
+    Wait-Check 'crow' {(Get-Marks).crow -eq 'done'}
+    Send-RowClick 71
+    Wait-Check 'ritual undone independently' {!(Get-Marks).'hunting-ritual'}
+    $m = Get-Marks
+    if ($m.crow -ne 'done' -or $m.'hunting-dryad' -ne 'done') {throw 'Undo affected another row'}
+    # Changing the filter must dismiss even an undo chip in the hidden group.
+    [void](Send-Action 'mark' 'crow:done')
+    [void](Send-Action 'overlay_priority' 'recommended:off')
+    Wait-Check 'no empty panel after filtering' {Test-Height 1}
+    $info = (& $exe --status | ConvertFrom-Json).overlay
+    if ($info.reason -ne 'filtered' -or $info.filtered -ne 1 -or $info.pending -ne 0) {throw 'Filtered count'}
+    [void](Send-Action 'overlay_priority' 'optional:on')
+    [void](Send-Action 'overlay_priority' 'exploration:on')
+    Add-TestArea 'G1_7' '永恒园林'
+    Wait-Check 'optional and exploration enabled' {Test-Height 114}
+    # Press a row, change the visible rows under it, then release on the new row.
+    Send-PanelEvent 0x201 80 45
+    [void](Send-Action 'overlay_priority' 'recommended:on')
+    Wait-Check 'all four rows' {Test-Height 140}
+    Send-PanelEvent 0x202 80 45
+    Save-Panel 'cemetery'
+    Start-Sleep -Milliseconds 300
+    $m = Get-Marks
+    if ($m.hood -or $m.lachlann) {throw 'Stale filtered click was accepted'}
+    [void](Send-Action 'overlay_priority' 'recommended:off')
     & $exe --stop | Out-Null
     if (!$daemon.WaitForExit(4000) -or [ChecklistProbe]::Find($daemon.Id) -ne [IntPtr]::Zero) {throw 'Window survived exit'}
     $daemon = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
@@ -219,12 +262,20 @@ try {
     $window = [ChecklistProbe]::Find($daemon.Id)
     $stored = Get-Marks
     if ($stored.queen -ne 'done' -or $stored.kabala -ne 'done') {throw 'Progress lost on restart'}
+    if ($stored.crow -ne 'done' -or $stored.'hunting-dryad' -ne 'done' -or $stored.'hunting-ritual') {throw 'Hunting progress lost'}
+    $p = (& $exe --status | ConvertFrom-Json).overlay.priorities
+    if ($p.recommended -ne $false -or !$p.optional -or !$p.exploration) {throw 'Lost category settings'}
+    [void](Send-Action 'overlay_priority' 'recommended:on')
+    [void](Send-Action 'overlay_priority' 'optional:off')
+    [void](Send-Action 'overlay_priority' 'exploration:off')
     Add-TestArea 'G2_4_1' '克斯'
     Wait-Check 'fresh completed map' { (& $exe --status | ConvertFrom-Json).location -eq 'field' }
     Start-Sleep -Milliseconds 220
     if (!(Test-Height 1)) {throw 'No remaining tasks'}
     if ($AllMaps) {
         [void](Send-Action 'profile' '3')
+        [void](Send-Action 'overlay_priority' 'optional:on')
+        [void](Send-Action 'overlay_priority' 'exploration:on')
         $maps = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../data/poe2-cn.json') -Raw | ConvertFrom-Json).maps
         $count = 0
         foreach ($map in ($maps | Where-Object { $_.rewards.Count -gt 0 })) {
@@ -233,7 +284,7 @@ try {
             Save-Panel ("map-" + $map.rewards[0].key)
             $count++
         }
-        Write-Host "PASS: $count reward maps"
+        Write-Host "PASS: $count reward maps, all categories"
     }
     Write-Host 'PASS: hidden daemon-only panel, history, non-activation, drag, fold, expand, mark, undo, double-click, timeout, linked goals, no tasks, town, log rotation, profiles, skip, pending, persistence and exit'
 } finally {

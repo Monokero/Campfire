@@ -37,6 +37,7 @@ pub enum Action {
     State,
     Overlay(bool),
     OverlayDemo(bool),
+    OverlayPriority(String),
     CheckUpdate,
     InstallUpdate(String),
     Explore,
@@ -116,6 +117,24 @@ pub struct Campaign {
     pub next: String,
 }
 
+/// Only the three optional groups can be hidden. Permanent rewards stay on.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OverlayPriorities {
+    pub recommended: bool,
+    pub optional: bool,
+    pub exploration: bool,
+}
+
+impl Default for OverlayPriorities {
+    fn default() -> Self {
+        Self {
+            recommended: true,
+            optional: false,
+            exploration: false,
+        }
+    }
+}
+
 /// Desktop controls expose only a summary. Click tokens stay inside the daemon.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +142,12 @@ pub struct OverlayInfo {
     pub enabled: bool,
     pub reason: String,
     pub pending: usize,
+    #[serde(default)]
+    pub filtered: usize,
+    // A pre-filter daemon has no such field. Preserve that distinction across
+    // the Tauri bridge so the workbench can disable unsupported commands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priorities: Option<OverlayPriorities>,
     pub demo: String,
     pub save_error: bool,
 }

@@ -1,6 +1,6 @@
 # 篝火 Campfire
 
-Windows x64 桌面预览版 0.5.0-preview.2。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.3。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
 **[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
 
@@ -10,7 +10,9 @@ Windows x64 桌面预览版 0.5.0-preview.2。第一款游戏适配器是《流�
 
 **点工作台中间地图图景右上角的「置顶清单」。** 营地里游戏浮窗自动隐藏，这个按钮仍可打开。面板会说明显示条件，也能切换「在游戏中自动显示」、试用浮窗和查看全部地图。顶栏左右两个侧栏按钮分别控制「冒险与地图」和「提醒依据与记录」。悬停或用 Tab 键聚焦图标可查看提示。
 
-不用进游戏，点「试用浮窗」就能看两项克斯目标，点「结束演示」退出。也可双击独立的 `克斯清单演示.exe` 启动或结束演示。每次演示使用临时档案，可以与旧版并行。拖动标题可移动，轻点标题可折叠。点一行完成，5 秒内再点原行可撤销。
+在「浮窗显示类别」中选择要看的目标。默认显示 **必拿** 和 **推荐**。必拿固定保留，推荐、可选、探索可单独开关。设置保存在本机，完整地图清单始终保留全部类别。
+
+不用进游戏，点「试用浮窗」就能看克斯的两项默认目标，点「结束演示」退出。也可双击独立的 `克斯清单演示.exe` 启动或结束演示。每次演示使用独立临时档案和默认类别，可以与旧版并行。拖动标题可移动，轻点标题可折叠。点一行完成，5 秒内再点原行可撤销。
 
 真实游戏沿用本机进度，请先选对档案。游戏在前台且实时日志确认进入有待办的地图时，才会自动显示清单。建议使用窗口化或无边框模式，独占全屏尚待验证。
 
@@ -32,11 +34,22 @@ Windows x64 桌面预览版 0.5.0-preview.2。第一款游戏适配器是《流�
 
 ## 地图知识与遗漏核对
 
-打开「全部 50 图」，按章节选择或跨章搜索。9 项常规永久奖励计入进度，功能、前置材料和升华单独核对。查看 [逐图手册与资料来源](docs/poe2-act1-2.md)。资料来自 PoE2DB 简中区域与任务数据，赛季、条件区域只供参考。清单、填报与问答均可离线使用。只有点资料链接才用浏览器打开对应的简中网页。
+打开「全部 50 图」，按章节选择或跨章搜索「猎场」「4级宝石」「驱灵祭坛」。前两章 40 张图有可勾选目标，共 64 项，其中 27 项与宝石有关。浮窗默认覆盖两章各 12 张图，共 32 项。
+
+| 类别 | 数量 | 示例 |
+|---|---:|---|
+| 必拿 | 9 | 猎场巨鸦的专精之书，克斯女王的专精之书 |
+| 推荐 | 23 | 猎场驱灵祭坛的 4 级技能宝石、树精法阵的 1 级辅助宝石，克斯的部族遗物 |
+| 可选 | 17 | 克斯荒废的殿堂里的项链 |
+| 探索 | 15 | 隐藏机关、赛季战场和待核实事件 |
+
+永久和推荐进度分开统计。回城自动核对只针对本局去过的常规永久奖励。其他目标可手动标记「还没领」来安排提醒。只进图或击败首领都不能确认已领取。参见[逐图手册、领取步骤和资料来源](docs/poe2-act1-2.md)。清单、填报与问答均可离线使用，点资料链接才打开浏览器。
 
 data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-doc.cjs 生成手册，并重新编译 Rust 和前端。crates/core/src/journal.rs 处理匹配、进度、候选和引导。src/Atlas.tsx 提供清单。地图名和区域代码都匹配才能建立本局访问记录，点数和击败日志一律不推定奖励状态。
 
-玩家选择三个本机档案之一。游戏内切角色后需手动换档。LocalAppData/Campfire/v1/poe2-progress-v1.json 仅保存档案编号、自动核对开关与奖励代号对应的勾选状态。文件不可读时保留旧文件并显示保存失败。新一局或退出不清除勾选，选择「待核对」可撤销单项记录。测试会话改用 CAMPFIRE_DATA_DIR。
+玩家选择三个本机档案之一，切角色后请手动换档。进度保存在 `%LOCALAPPDATA%\Campfire\v1`。仅当 `poe2-progress-v2.json` 不存在时，新版才从 `poe2-progress-v1.json` 读取三份档案、当前档案编号和自动核对开关。首次有效修改并保存后创建 v2，旧文件保留。回退旧版仍读写 v1，两份进度不会相互合并。
+
+浮窗类别偏好单独保存在 `checklist-priorities-v1.json`。进度文件不可读时，原文件保留并提示保存失败。新一局或退出不清除勾选，选择「待核对」可撤销单项记录。测试会话用 `CAMPFIRE_DATA_DIR` 隔离。
 
 ## 实时感知
 
@@ -48,7 +61,7 @@ data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-
 
 ## 开始
 
-在这台机器上直接打开 `portable/campfire.exe`。两个 exe 需要放在一起。关闭窗口只关前端。用右上角电源按钮结束后台，或在项目目录用 PowerShell 执行 `& .\portable\campfire-core.exe --stop`。便携包没有签名；没有安装系统服务或设置自启动。
+打开本地预览目录 `release/Campfire-0.5.0-preview.3` 中的 `campfire.exe`，保留同目录所有文件。关闭窗口只关前端。用右上角电源按钮或托盘菜单完全退出。预览包未签名，不安装系统服务，不设置自启动。
 
 | 路径 | 职责 |
 |---|---|
@@ -87,7 +100,7 @@ pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 pwsh -NoProfile -File scripts/package-preview.ps1
 ```
 
-打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.2` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项清单、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
+打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.3` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项默认目标、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
 
 ### 其他检查
 
@@ -108,4 +121,4 @@ pwsh -NoProfile -File scripts/package-preview.ps1
 
 Copyright © 2026 Monokero 和篝火贡献者。原创代码以 [GNU GPL 3.0](LICENSE)（GPL-3.0-only）发布。每次发行均提供对应版本的 Git 源码标签。欢迎提交修复与体验反馈，请勿在公开 Issue 中粘贴个人日志、角色名或本机连接令牌。
 
-篝火为非官方玩家工具，与 Grinding Gear Games、腾讯及 WeGame 无隶属关系。游戏名称、商标等权利归各自权利人。地图与任务资料参考 [PoE2DB 简中站](https://poe2db.tw/cn/)，每张图的来源见 [逐图手册](docs/poe2-act1-2.md)。第三方组件遵循各自的许可，发行包内附 THIRD-PARTY-NOTICES.txt。
+篝火为非官方玩家工具，与 Grinding Gear Games、腾讯及 WeGame 无隶属关系。游戏名称、商标等权利归各自权利人。地图与任务资料参考 [PoE2DB 简中站](https://poe2db.tw/cn/)、PoE2 Wiki 等，逐项出处与交叉核对见[来源手册](docs/poe2-act1-2.md)。第三方组件遵循各自的许可，发行包内附 THIRD-PARTY-NOTICES.txt。

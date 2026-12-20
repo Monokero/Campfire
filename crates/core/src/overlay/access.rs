@@ -1,7 +1,7 @@
 //! Workbench controls. An empty marker is the opt-out flag; only the panel
 //! thread writes position/fold preferences, and neither file is a player save.
 use super::Mode;
-use campfire_protocol::{Action, OverlayInfo};
+use campfire_protocol::{Action, OverlayInfo, OverlayPriorities};
 use std::{
     env, fs, io,
     os::windows::process::CommandExt,
@@ -19,16 +19,28 @@ pub struct Controls {
     disabled: PathBuf,
     enabled: bool,
     save_error: bool,
+    priority_path: PathBuf,
+    priorities: OverlayPriorities,
+    priority_error: bool,
     demo: Demo,
 }
 
 impl Controls {
     pub fn new(dir: &Path, mode: Mode) -> Self {
         let disabled = dir.join("checklist-off");
+        let priority_path = dir.join("checklist-priorities-v1.json");
+        let preferences = match fs::read(&priority_path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Some(OverlayPriorities::default()),
+            Err(_) => None,
+        };
         Self {
             enabled: !disabled.exists(),
             disabled,
             save_error: false,
+            priority_path,
+            priorities: preferences.unwrap_or_default(),
+            priority_error: preferences.is_none(),
             demo: Demo::new(mode),
         }
     }
@@ -37,9 +49,32 @@ impl Controls {
         self.enabled
     }
 
+    pub fn priorities(&self) -> OverlayPriorities {
+        self.priorities
+    }
+
+    fn set_priority(&mut self, value: &str) {
+        let Some((group, state @ ("on" | "off"))) = value.split_once(':') else {
+            return;
+        };
+        let setting = match group {
+            "recommended" => &mut self.priorities.recommended,
+            "optional" => &mut self.priorities.optional,
+            "exploration" => &mut self.priorities.exploration,
+            _ => return,
+        };
+        *setting = state == "on";
+        let temp = self.priority_path.with_extension("json.tmp");
+        let bytes = serde_json::to_vec(&self.priorities).expect("preferences are serializable");
+        self.priority_error = fs::write(&temp, bytes)
+            .and_then(|_| fs::rename(&temp, &self.priority_path))
+            .is_err();
+    }
+
     /// Handle UI actions as state reads from the engine's perspective. Opening
     /// a preview should not interrupt a reply or affect the current character.
-    pub fn handle(&mut self, action: &mut Action) {
+    pub fn handle(&mut self, action: &mut Action) -> bool {
+        let before = (self.enabled, self.priorities);
         match *action {
             Action::Overlay(enabled) => {
                 self.enabled = enabled;
@@ -62,12 +97,18 @@ impl Controls {
                 self.save_error = result.is_err();
             }
             Action::OverlayDemo(show) => self.demo.set(show),
-            _ => return,
+            Action::OverlayPriority(ref value) => self.set_priority(value),
+            _ => return false,
         }
         *action = Action::State;
+        before != (self.enabled, self.priorities)
     }
 
-    pub fn describe(&mut self, (reason, pending): (&str, usize), available: bool) -> OverlayInfo {
+    pub fn describe(
+        &mut self,
+        (reason, pending, filtered): (&str, usize, usize),
+        available: bool,
+    ) -> OverlayInfo {
         OverlayInfo {
             enabled: self.enabled,
             reason: if !self.enabled {
@@ -79,8 +120,10 @@ impl Controls {
             }
             .into(),
             pending,
+            filtered,
+            priorities: Some(self.priorities),
             demo: self.demo.status().into(),
-            save_error: self.save_error,
+            save_error: self.save_error || self.priority_error,
         }
     }
 }
@@ -223,19 +266,75 @@ mod tests {
         let mut action = Action::Overlay(false);
         controls.handle(&mut action);
         assert!(matches!(action, Action::State));
-        let hidden = controls.describe(("ready", 2), true);
+        let hidden = controls.describe(("ready", 2, 0), true);
         assert!(!hidden.enabled && !hidden.save_error && hidden.reason == "off");
         let mut other = Controls::new(&path, Mode::Preview);
         assert!(!other.enabled());
         other.handle(&mut Action::Overlay(true));
         assert!(Controls::new(&path, Mode::Preview).enabled());
-        assert_eq!(other.describe(("ready", 2), false).reason, "unavailable");
+        assert_eq!(other.describe(("ready", 2, 0), false).reason, "unavailable");
         assert_eq!(fs::read_to_string(&layout).unwrap(), "unchanged");
         fs::remove_file(layout).unwrap();
         fs::remove_dir(&path).unwrap();
         let mut volatile = Controls::new(&path, Mode::Preview);
         volatile.handle(&mut Action::Overlay(false));
-        let result = volatile.describe(("waiting", 0), true);
+        let result = volatile.describe(("waiting", 0, 0), true);
         assert!(result.save_error && !result.enabled);
+    }
+
+    #[test]
+    fn protocol_preserves_old_daemon_capabilities_and_accepts_the_new_action() {
+        let legacy: OverlayInfo = serde_json::from_str(
+            r#"{"enabled":true,"reason":"ready","pending":2,"demo":"off","saveError":false}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.filtered, 0);
+        assert!(
+            serde_json::to_value(legacy)
+                .unwrap()
+                .get("priorities")
+                .is_none()
+        );
+        let command =
+            serde_json::from_str::<Action>(r#"{"type":"overlay_priority","value":"optional:on"}"#)
+                .unwrap();
+        assert!(matches!(command, Action::OverlayPriority(s) if s == "optional:on"));
+    }
+
+    #[test]
+    fn priority_changes_are_independent_persistent_and_separate_from_player_marks() {
+        let dir = env::temp_dir().join(format!("cf-filter-{}", getrandom::u64().unwrap()));
+        fs::create_dir(&dir).unwrap();
+        let mut controls = Controls::new(&dir, Mode::Preview);
+        assert_eq!(controls.priorities(), OverlayPriorities::default());
+        for value in ["permanent:off", "optional:1", "optional:on:off", ""] {
+            assert!(!controls.handle(&mut Action::OverlayPriority(value.into())));
+        }
+        assert!(!controls.priority_path.exists());
+        for value in ["optional:on", "recommended:off", "exploration:on"] {
+            let mut action = Action::OverlayPriority(value.into());
+            assert!(controls.handle(&mut action));
+            assert!(matches!(action, Action::State));
+        }
+        let mut reopened = Controls::new(&dir, Mode::Preview);
+        let summary = reopened.describe(("filtered", 0, 2), true);
+        assert!(summary.enabled && !summary.save_error);
+        assert_eq!(summary.filtered, 2);
+        assert_eq!(
+            summary.priorities,
+            Some(OverlayPriorities {
+                recommended: false,
+                optional: true,
+                exploration: true,
+            })
+        );
+        fs::write(&reopened.priority_path, b"bad data").unwrap();
+        let mut damaged = Controls::new(&dir, Mode::Preview);
+        assert_eq!(damaged.priorities(), OverlayPriorities::default());
+        assert!(damaged.describe(("waiting", 0, 0), true).save_error);
+        fs::remove_file(&reopened.priority_path).unwrap();
+        fs::remove_dir(&dir).unwrap();
+        assert!(controls.handle(&mut Action::OverlayPriority("optional:off".into())));
+        assert!(controls.describe(("waiting", 0, 0), true).save_error);
     }
 }

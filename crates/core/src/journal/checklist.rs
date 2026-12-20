@@ -1,5 +1,5 @@
 //! Live map rows belong to a single visit and never leave the daemon.
-use super::{Item, Journal};
+use super::{Item, Journal, OverlayPriorities, Priority};
 
 const UNDO_MS: u64 = 5_000;
 
@@ -14,6 +14,7 @@ pub struct MapChecklist {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChecklistRow {
     pub label: String,
+    pub priority: Priority,
     pub token: ChecklistToken,
     pub done: bool,
 }
@@ -27,10 +28,12 @@ pub struct ChecklistToken(u64);
 pub(super) struct ActiveRows {
     serial: u64,
     rows: Vec<Row>,
+    priorities: OverlayPriorities,
 }
 
 struct Row {
     key: String,
+    priority: Priority,
     token: ChecklistToken,
     undo: Option<Undo>,
 }
@@ -48,6 +51,7 @@ impl ActiveRows {
             self.serial += 1;
             self.rows.push(Row {
                 key: item.key.clone(),
+                priority: item.priority,
                 token: ChecklistToken(self.serial),
                 undo: None,
             });
@@ -66,6 +70,34 @@ impl ActiveRows {
 }
 
 impl Journal {
+    // Toggling a group can move a different row under the cursor. Rotate
+    // every handle, even for groups that are still visible, but keep the
+    // original deadline for an undo that remains on screen.
+    #[cfg(any(test, windows))]
+    pub fn configure_checklist(&mut self, priorities: OverlayPriorities) {
+        let active = &mut self.checklist;
+        active.priorities = priorities;
+        for row in &mut active.rows {
+            active.serial += 1;
+            row.token = ChecklistToken(active.serial);
+            if !row.priority.visible(priorities) {
+                row.undo = None;
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn filtered_pending(&self) -> usize {
+        self.checklist
+            .rows
+            .iter()
+            .filter(|row| {
+                !row.priority.visible(self.checklist.priorities)
+                    && matches!(self.status(&row.key), "pending" | "unsure")
+            })
+            .count()
+    }
+
     #[cfg(windows)]
     pub fn current_area_is(&self, area: &str) -> bool {
         !area.is_empty() && self.area == area
@@ -80,6 +112,9 @@ impl Journal {
     pub fn checklist(&self, now: u64) -> Option<MapChecklist> {
         let mut rows = Vec::new();
         for row in &self.checklist.rows {
+            if !row.priority.visible(self.checklist.priorities) {
+                continue;
+            }
             let done = match self.status(&row.key) {
                 "pending" | "unsure" => false,
                 "done" if row.undo.as_ref().is_some_and(|undo| now < undo.deadline) => true,
@@ -97,6 +132,7 @@ impl Journal {
             }
             rows.push(ChecklistRow {
                 label,
+                priority: row.priority,
                 token: row.token.clone(),
                 done,
             });
@@ -110,11 +146,10 @@ impl Journal {
     }
 
     pub fn checklist_click(&mut self, token: ChecklistToken, now: u64) -> bool {
-        let Some(i) = self
-            .checklist
-            .rows
-            .iter()
-            .position(|row| row.token == token)
+        let Some(i) =
+            self.checklist.rows.iter().position(|row| {
+                row.token == token && row.priority.visible(self.checklist.priorities)
+            })
         else {
             return false;
         };

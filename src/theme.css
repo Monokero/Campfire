@@ -640,9 +640,6 @@ aside details > :not(summary) { margin: 4px 0 12px; }
 aside .reports .buttons { justify-content: space-between; gap: 2px; }
 aside .status-strip summary { gap: 6px; font-size: 12px; }
 aside .status-strip summary > svg:last-child { margin-left: 0; }
-.reward-track { display: flex; gap: 3px; }
-.reward-track span { flex: 1; height: 4px; background: var(--line); border-radius: 2px; }
-.reward-track .earned { background: var(--warm); }
 .banner { justify-content: space-between; gap: 10px; }
 .overlay-link {
   color: var(--light);
@@ -722,6 +719,32 @@ aside .status-strip summary > svg:last-child { margin-left: 0; }
 }
 .overlay-status svg { width: 17px; height: 20px; flex-shrink: 0; }
 .overlay-option { gap: 16px; }
+.overlay-levels { display: grid; gap: 8px; }
+.overlay-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.overlay-choices > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  font-size: 13px;
+  padding: 3px;
+  border-radius: 7px;
+}
+.overlay-choices > span {
+  background: var(--deep);
+  color: var(--light);
+}
+.overlay-choices button[aria-pressed='true'] {
+  color: var(--priority);
+  background: color-mix(in srgb, var(--priority) 10%, var(--panel));
+  border-color: color-mix(in srgb, var(--priority) 42%, var(--panel));
+}
+.overlay-choices svg { width: 14px; height: 14px; }
 .switch {
   padding: 3px;
   width: 38px;

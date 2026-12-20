@@ -12,54 +12,71 @@ fn in_keth() -> Engine<Poe2> {
 fn workbench_distinguishes_town_from_history_and_counts_only_live_pending_rows() {
     let mut e = game();
     e.source("paused", 0);
-    assert_eq!(e.checklist_summary(0), ("paused", 0));
+    assert_eq!(e.checklist_summary(0), ("paused", 0, 0));
     e.source("watching", 0);
     visit(&mut e, "G2_4_1", "克斯", 0, false);
-    assert_eq!(e.checklist_summary(0), ("waiting", 0));
+    assert_eq!(e.checklist_summary(0), ("waiting", 0, 0));
     e.observe(Signal::Travel, true, 1000);
-    assert_eq!(e.checklist_summary(1000), ("loading", 0));
+    assert_eq!(e.checklist_summary(1000), ("loading", 0, 0));
     visit(&mut e, "G1_town", "克里费尔营地", 2, true);
     assert_eq!(e.update(State, 70).location, "unknown");
-    assert_eq!(e.checklist_summary(70000), ("town", 0));
+    assert_eq!(e.checklist_summary(70000), ("town", 0, 0));
     visit(&mut e, "G2_4_1", "克斯", 71, true);
-    assert_eq!(e.checklist_summary(71000), ("ready", 2));
+    assert_eq!(e.checklist_summary(71000), ("ready", 2, 1));
     let view = e.checklist(71000).unwrap();
     assert!(e.checklist_click(view.rows[0].token.clone(), 71001));
-    assert_eq!(e.checklist_summary(71002), ("ready", 1));
+    assert_eq!(e.checklist_summary(71002), ("ready", 1, 1));
     assert!(e.checklist_click(view.rows[1].token.clone(), 71003));
-    assert_eq!(e.checklist_summary(71004), ("undo", 0));
-    assert_eq!(e.checklist_summary(76003), ("empty", 0));
+    assert_eq!(e.checklist_summary(71004), ("undo", 0, 1));
+    assert_eq!(e.checklist_summary(76003), ("filtered", 0, 1));
+    e.update(Mark("keth-amulet:skipped".into()), 76);
+    assert_eq!(e.checklist_summary(76004), ("empty", 0, 0));
     e.update(Profile("2".into()), 77);
-    assert_eq!(e.checklist_summary(77000), ("waiting", 0));
+    assert_eq!(e.checklist_summary(77000), ("waiting", 0, 0));
     e.update(Town, 78);
-    assert_eq!(e.checklist_summary(78000), ("waiting", 0));
+    assert_eq!(e.checklist_summary(78000), ("waiting", 0, 0));
 }
 
 #[test]
 fn only_known_live_maps_with_structured_targets_have_rows() {
     let mut e = game();
     e.source("watching", 0);
-    let mut maps = 0;
     let atlas = Journal::new(Poe2.atlas());
     for (i, a) in atlas.atlas.maps.iter().enumerate() {
+        let at = i as u64 * 1000;
         visit(&mut e, &a.ids[0], &a.name, i as u64, true);
-        let view = e.checklist(i as u64 * 1000);
-        if a.rewards.is_empty() {
-            assert_eq!(view, None);
-        } else {
-            maps += 1;
+        for flags in 0..8 {
+            e.journal.configure_checklist(OverlayPriorities {
+                recommended: flags & 1 != 0,
+                optional: flags & 2 != 0,
+                exploration: flags & 4 != 0,
+            });
+            let expected: Vec<_> = a
+                .rewards
+                .iter()
+                .filter(|r| match r.priority {
+                    Priority::Permanent => true,
+                    Priority::Recommended => flags & 1 != 0,
+                    Priority::Optional => flags & 2 != 0,
+                    Priority::Exploration => flags & 4 != 0,
+                })
+                .collect();
+            let view = e.checklist(at);
+            if expected.is_empty() {
+                assert_eq!(view, None);
+                continue;
+            }
             let view = view.unwrap();
             assert_eq!(view.area, a.name);
             assert_eq!(view.profile, 1);
-            assert_eq!(view.rows.len(), a.rewards.len());
-            assert!(
-                view.rows
-                    .iter()
-                    .all(|r| !r.done && r.label.chars().count() <= 14)
-            );
+            assert_eq!(view.rows.len(), expected.len());
+            for (row, reward) in view.rows.iter().zip(expected) {
+                assert_eq!(row.priority, reward.priority);
+                assert!(row.label.starts_with(&reward.check));
+                assert!(!row.done && row.label.chars().count() <= 14);
+            }
         }
     }
-    assert_eq!(maps, 16);
     for (id, name, live) in [
         ("G1_2", "克斯", true),
         ("G2_4_1", "猎场", true),
@@ -178,15 +195,16 @@ fn linked_relic_counts_are_manual_and_never_auto_complete_the_altar() {
 
 #[test]
 fn persistence_is_shared_and_a_bad_save_is_never_overwritten() {
-    let path = std::env::temp_dir().join(format!("cf-live-{}.json", getrandom::u64().unwrap()));
+    let dir = profile_dir();
+    let path = dir.join("poe2-progress-v2.json");
     let mut e = game();
-    e.journal.attach(path.clone());
+    e.journal.attach_profiles(&dir);
     e.source("watching", 0);
     visit(&mut e, "G2_4_1", "克斯", 0, true);
     let token = e.checklist(0).unwrap().rows[0].token.clone();
     assert!(e.checklist_click(token, 1));
     let mut reopened = game();
-    reopened.journal.attach(path.clone());
+    reopened.journal.attach_profiles(&dir);
     reopened.source("watching", 0);
     visit(&mut reopened, "G2_4_1", "克斯", 0, true);
     let view = reopened.checklist(0).unwrap();
@@ -195,7 +213,7 @@ fn persistence_is_shared_and_a_bad_save_is_never_overwritten() {
     assert_eq!(view.rows[0].label, "拾取卡芭菈部族遗物");
     fs::write(&path, "invalid").unwrap();
     let mut damaged = game();
-    damaged.journal.attach(path.clone());
+    damaged.journal.attach_profiles(&dir);
     damaged.source("watching", 0);
     visit(&mut damaged, "G2_4_1", "克斯", 0, true);
     let token = damaged.checklist(0).unwrap().rows[0].token.clone();
@@ -204,4 +222,59 @@ fn persistence_is_shared_and_a_bad_save_is_never_overwritten() {
     assert!(view.save_error && view.rows[0].done);
     assert_eq!(fs::read_to_string(&path).unwrap(), "invalid");
     fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn hunting_gems_have_independent_check_and_undo_and_never_prompt_on_return() {
+    let mut e = game();
+    e.source("watching", 0);
+    visit(&mut e, "G1_11", "猎场", 0, true);
+    let rows = e.checklist(0).unwrap().rows;
+    assert_eq!(rows.len(), 3);
+    assert!(rows[0].label.contains("巨鸦"));
+    assert!(rows[1].label.contains("驱灵祭坛") && rows[1].label.contains("4级"));
+    assert!(rows[2].label.contains("树精法阵") && rows[2].label.contains("1级"));
+    assert!(e.checklist_click(rows[2].token.clone(), 100));
+    assert_eq!(e.journal.status("hunting-dryad"), "done");
+    assert_eq!(e.journal.status("hunting-ritual"), "unsure");
+    assert_eq!(e.journal.candidate(101), Some("crow"));
+    let undo = e.checklist(101).unwrap().rows[2].token.clone();
+    assert!(e.checklist_click(rows[1].token.clone(), 200));
+    assert!(e.checklist_click(rows[0].token.clone(), 300));
+    assert!(e.checklist_click(undo, 5099));
+    assert_eq!(e.journal.status("hunting-dryad"), "unsure");
+    assert_eq!(e.journal.status("hunting-ritual"), "done");
+    assert_eq!(e.journal.candidate(5100), None);
+    assert_eq!(e.checklist(5300).unwrap().rows.len(), 1);
+    visit(&mut e, "G1_town", "克里费尔营地", 6, true);
+    assert!(alerts(&e.update(State, 16)).is_empty());
+}
+
+#[test]
+#[cfg(windows)]
+fn filters_rotate_old_tokens_hide_only_pending_and_do_not_change_marks() {
+    let mut e = game();
+    e.source("watching", 0);
+    visit(&mut e, "G1_11", "猎场", 0, true);
+    let rows = e.checklist(0).unwrap().rows;
+    assert!(e.checklist_click(rows[1].token.clone(), 100));
+    let undo = e.checklist(101).unwrap().rows[1].token.clone();
+    e.journal.configure_checklist(OverlayPriorities {
+        recommended: false,
+        ..Default::default()
+    });
+    assert_eq!(e.checklist_summary(102), ("ready", 1, 1));
+    assert!(!e.checklist_click(undo, 103));
+    assert!(!e.checklist_click(rows[0].token.clone(), 104));
+    assert!(!e.checklist_click(rows[2].token.clone(), 105));
+    e.update_ms(Mark("crow:done".into()), 106);
+    assert_eq!(e.checklist_summary(107), ("filtered", 0, 1));
+    assert!(e.checklist(107).is_none());
+    e.journal.configure_checklist(OverlayPriorities::default());
+    assert_eq!(e.checklist_summary(108), ("ready", 1, 0));
+    assert!(!e.checklist_click(rows[2].token.clone(), 109));
+    assert_eq!(e.journal.status("hunting-ritual"), "done");
+    assert_eq!(e.journal.status("hunting-dryad"), "unsure");
+    assert!(e.checklist(110).unwrap().rows[0].label.contains("树精法阵"));
 }

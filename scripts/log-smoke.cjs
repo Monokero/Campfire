@@ -1,10 +1,53 @@
 // node scripts/log-smoke.cjs target/release
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
 const { createSession, delay, reveal } = require('./headless-workbench.cjs')
 const qa = createSession(process.argv[2])
 const { area, write, errors, status } = qa
 
+async function testLegacySlots() {
+  const test = createSession(process.argv[2])
+  const v1 = path.join(test.dir, 'poe2-progress-v1.json')
+  const v2 = path.join(test.dir, 'poe2-progress-v2.json')
+  const legacy = {
+    profile: 2, auto_check: false,
+    slots: [{ wolf: 'done' }, { crow: 'done', queen: 'skipped' }, { sun: 'pending' }],
+  }
+  const original = JSON.stringify(legacy)
+  fs.writeFileSync(v1, original)
+  const modified = fs.statSync(v1).mtimeMs
+  const select = (profile) => test.dispatch({ type: 'profile', value: String(profile) }).campaign
+  try {
+    await test.start()
+    const initial = test.status().campaign
+    assert.equal(initial.profile, 2)
+    assert.equal(initial.autoCheck, false)
+    assert.deepEqual(initial.marks, legacy.slots[1])
+    assert(!fs.existsSync(v2), 'Reading an old profile should not write a save')
+    test.area('G1_11', '猎场')
+    for (let i = 0; i < 50 && test.status().overlay.reason !== 'ready'; i++) await delay(100)
+    assert.equal(test.status().overlay.pending, 2, 'The previously checked crow stays checked')
+    test.dispatch({ type: 'mark', value: 'hunting-ritual:done' })
+    legacy.slots[1]['hunting-ritual'] = 'done'
+    assert.deepEqual(JSON.parse(fs.readFileSync(v2, 'utf8')), legacy)
+    assert.deepEqual(select(3).marks, legacy.slots[2])
+    assert.deepEqual(select(1).marks, legacy.slots[0])
+    assert.deepEqual(select(2).marks, legacy.slots[1])
+    await test.close()
+    await test.start()
+    assert.deepEqual(test.status().campaign.marks, legacy.slots[1])
+    assert.equal(test.status().campaign.autoCheck, false)
+    assert.equal(fs.readFileSync(v1, 'utf8'), original)
+    assert.equal(fs.statSync(v1).mtimeMs, modified)
+    console.log('PASS: read-only legacy migration, all three slots preserved, v2 preferred after restart')
+  } finally {
+    await test.close()
+  }
+}
+
 async function run() {
+  await testLegacySlots()
   area('G1_town', '克里费尔营地', 15)
   await qa.start()
   const page = await qa.open()
@@ -94,7 +137,7 @@ async function run() {
   assert.equal(await dlg.locator('.zone-list button').count(), 23)
   await dlg.getByRole('textbox').fill('格鲁坎')
   await dlg.getByRole('heading', { name: '德莎尔的高塔' }).waitFor()
-  await click('让篝火引导我')
+  await card('格鲁坎的姐妹').getByRole('button', { name: '让篝火引导我' }).click()
   await page.getByText(/高塔里的姐妹神龛点过了吗/).waitFor()
   await click('再提示一点')
   await page.getByText(/找神龛的互动提示/).waitFor()

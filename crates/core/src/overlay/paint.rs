@@ -1,6 +1,7 @@
 //! Paint in logical pixels into a short-lived memory DC. Repaint on changes
 //! only, so a stationary checklist does not compete with the game for frames.
 use super::{Frame, HEADER, Hit, MapChecklist, Mode, ROW, WIDTH, px};
+use crate::journal::Priority;
 use std::ptr;
 use windows_sys::{
     Win32::{
@@ -191,10 +192,13 @@ impl Canvas {
                 3,
                 if row.done {
                     GREEN
-                } else if hovered {
-                    AMBER
                 } else {
-                    rgb(0xabb2b9)
+                    match row.priority {
+                        Priority::Permanent => rgb(0xffb06e),
+                        Priority::Recommended => rgb(0x7dd6b9),
+                        Priority::Optional => rgb(0x96bbdf),
+                        Priority::Exploration => rgb(0xc9afec),
+                    }
                 },
                 if row.done { GREEN } else { bg },
             );
@@ -217,11 +221,19 @@ impl Canvas {
                 );
             }
             let right = if row.done { WIDTH - 43 } else { WIDTH - 10 };
+            // The undo affordance reduces the label budget by 33 pixels.
+            // Reserve a full em per CJK character and half per ASCII glyph.
+            let half_ems = row
+                .label
+                .chars()
+                .map(|c| if c.is_ascii() { 1 } else { 2 })
+                .sum::<i32>();
+            let size = (2 * (right - 34) / half_ems.max(1)).clamp(10, 13);
             self.label(
                 self.rect(34, y, right, y + ROW),
                 &row.label,
                 if row.done { MUTED } else { PAPER },
-                13,
+                size,
                 400,
                 DT_LEFT,
             );

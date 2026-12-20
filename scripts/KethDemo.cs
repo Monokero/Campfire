@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("篝火 · 克斯清单演示")]
 [assembly: System.Reflection.AssemblyProduct("Campfire")]
-[assembly: System.Reflection.AssemblyVersion("0.5.0.2")]
+[assembly: System.Reflection.AssemblyVersion("0.5.0.3")]
 [assembly: System.Reflection.AssemblyInformationalVersion(KethDemo.Version)]
 
 internal static class KethDemo
 {
-    internal const string Version = "0.5.0-preview.2";
+    internal const string Version = "0.5.0-preview.3";
     private static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     private static readonly string Core = Path.Combine(Root, "campfire-core.exe");
     private static readonly string Temp = Path.GetFullPath(Path.GetTempPath());
@@ -124,7 +124,10 @@ internal static class KethDemo
                 // Never recurse or follow a directory link during cleanup.
                 if ((File.GetAttributes(Folder) & FileAttributes.ReparsePoint) == 0) {
                     foreach (var file in new[] { "preview.log", "daemon.lock", "endpoint.json",
-                        "poe2-progress-v1.json", "poe2-progress-v1.json.tmp", "checklist-window-v1.json",
+                        "poe2-progress-v1.json", "poe2-progress-v1.json.tmp",
+                        "poe2-progress-v2.json", "poe2-progress-v2.json.tmp",
+                        "checklist-priorities-v1.json", "checklist-priorities-v1.json.tmp",
+                        "checklist-window-v1.json",
                         "panel.bmp", "panel.tmp", "checklist-off" })
                         File.Delete(Path.Combine(Folder, file));
                     Directory.Delete(Folder, false);

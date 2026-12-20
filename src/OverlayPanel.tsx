@@ -1,16 +1,23 @@
 import { useState } from 'react'
-import { ListChecks, Map, Pin, Play, Square } from 'lucide-react'
+import { Check, ListChecks, LockKeyhole, Map, Pin, Play, Square } from 'lucide-react'
 import { Dialog } from './Controls'
-import type { Session } from './api'
+import { oldCoreHint, type Session } from './api'
 
 type Overlay = NonNullable<Session['overlay']>
+const choices = [
+  ['recommended', '推荐'],
+  ['optional', '可选'],
+  ['exploration', '探索'],
+] as const
 
 function describe(overlay: Overlay, log: Session['sensing']) {
   switch (overlay.reason) {
     case 'ready':
-      return `本图有 ${overlay.pending} 项待办。切回游戏即可看到浮窗。`
+      return `本图有 ${overlay.pending} 项待办${overlay.filtered ? `，另有 ${overlay.filtered} 项已筛除` : ''}。切回游戏即可看到浮窗。`
     case 'undo':
-      return '本图已勾选完毕。5 秒内可以在浮窗中撤销。'
+      return '浮窗里的目标已勾完，5 秒内可以撤销。'
+    case 'filtered':
+      return `还有 ${overlay.filtered} 项待办未选入浮窗。可在上方调整分类。`
     case 'town':
       return '城镇里自动隐藏。进入有待办的地图后显示。'
     case 'empty':
@@ -34,13 +41,14 @@ function describe(overlay: Overlay, log: Session['sensing']) {
 
 type Props = {
   s: Session
-  send: (action: 'overlay_demo' | 'overlay', value: string) => Promise<void>
+  send: (action: 'overlay_demo' | 'overlay' | 'overlay_priority', value: string) => Promise<void>
   close: () => void
   browse: () => void
 }
 
 export function OverlayPanel({ s, send, close, browse }: Props) {
   const o = s.overlay
+  const priorities = o?.priorities
   const running = o?.demo === 'on'
   const pending = o?.demo === 'starting' || o?.demo === 'stopping'
   const [sending, setSending] = useState(false)
@@ -65,10 +73,34 @@ export function OverlayPanel({ s, send, close, browse }: Props) {
           onClick={() => toggle('overlay', !o?.enabled)}
         />
       </div>
+      {priorities && (
+        <div className="overlay-levels" role="group" aria-label="浮窗显示类别">
+          <div className="row">
+            <strong>浮窗显示类别</strong>
+            <span className="subtle">不影响完整清单</span>
+          </div>
+          <div className="overlay-choices">
+            <span title="永久奖励始终列入浮窗"><LockKeyhole />必拿</span>
+            {choices.map(([key, title]) => {
+              const checked = priorities[key]
+              return (
+                <button
+                  key={key}
+                  aria-pressed={checked}
+                  data-priority={title}
+                  onClick={() => send('overlay_priority', key + (checked ? ':off' : ':on'))}
+                >
+                  {checked && <Check />}{title}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
       <section className="overlay-status" aria-live="polite">
         <ListChecks />
         <div>
-          {o ? describe(o, s.sensing) : '请从托盘完全退出旧版篝火，再打开新版。'}
+          {o?.priorities ? describe(o, s.sensing) : oldCoreHint}
           {o?.saveError && <p className="warning">设置保存失败，仅本局生效。</p>}
         </div>
       </section>

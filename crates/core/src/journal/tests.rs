@@ -8,6 +8,11 @@ mod checklist;
 fn game() -> Engine<Poe2> {
     Engine::new(Poe2)
 }
+fn profile_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cf-test-{}", getrandom::u64().unwrap()));
+    fs::create_dir(&dir).unwrap();
+    dir
+}
 fn visit(e: &mut Engine<Poe2>, id: &str, name: &str, t: u64, live: bool) {
     let mut d = Decoder::default();
     for s in [
@@ -42,7 +47,9 @@ fn unique_areas_and_independent_bonuses() {
         for id in &a.ids {
             assert!(ids.insert(id))
         }
+        assert!(a.rewards.is_sorted_by_key(|r| r.priority));
         for r in &a.rewards {
+            assert_eq!(r.category == "永久", r.priority == Priority::Permanent);
             assert!(
                 keys.insert(&r.key)
                     && !r.check.is_empty()
@@ -57,7 +64,20 @@ fn unique_areas_and_independent_bonuses() {
         }
     }
     assert_eq!(names.len(), 50);
-    assert_eq!(keys.len(), 17);
+    // Preserve every legacy key, since dropping any of these would make
+    // the corresponding user profile unreadable on upgrade.
+    for key in [
+        "wolf", "hood", "crow", "mist", "lute", "forge", "candle", "risu", "coin", "ascend",
+        "queen", "kabala", "sun", "well", "vows", "letter", "sisters",
+    ] {
+        assert!(j.item(key).is_some(), "missing legacy key {key}");
+    }
+    for key in ["hunting-ritual", "hunting-dryad"] {
+        let (area, gem) = j.item(key).unwrap();
+        assert_eq!(area.name, "猎场");
+        assert_eq!(gem.category, "宝石");
+        assert_eq!(gem.priority, Priority::Recommended);
+    }
     assert_eq!(gold, [5, 4]);
 }
 
@@ -175,14 +195,73 @@ fn dialogue_handles_similar_names_and_ambiguous_acknowledgements() {
 }
 
 #[test]
-fn only_explicit_marks_persist_between_processes_and_slots_are_isolated() {
-    let path = std::env::temp_dir().join(format!(
-        "cf-test-{}-{}.json",
-        std::process::id(),
-        getrandom::u64().unwrap()
-    ));
+fn hunting_questions_resolve_gems_by_name_level_or_kind_without_guessing() {
     let mut e = game();
-    e.journal.attach(path.clone());
+    e.source("watching", 0);
+    visit(&mut e, "G1_11", "猎场", 0, true);
+    e.journal.configure_checklist(OverlayPriorities {
+        recommended: false,
+        ..Default::default()
+    });
+    for (q, key, expected) in [
+        ("猎场哪里拿4级宝石？", "hunting-ritual", "驱灵祭坛"),
+        ("驱灵祭坛", "hunting-ritual", "4级未切割的技能宝石"),
+        ("猎场的四级技能宝石", "hunting-ritual", "驱灵祭坛"),
+        ("4 级宝石在哪拿", "hunting-ritual", "驱灵祭坛"),
+        ("树精法阵", "hunting-dryad", "1级未切割的辅助宝石"),
+        ("猎场哪里拿辅助石", "hunting-dryad", "树精法阵"),
+        ("猎场永久奖励", "crow", "悬铃巨鸦"),
+        ("猎场有什么推荐", "hunting-ritual", "树精法阵"),
+    ] {
+        let s = e.update(Say(q.into()), 1);
+        assert_eq!(s.campaign.focus, key, "{q}");
+        let text = &s.history.last().unwrap().text;
+        assert!(text.contains(expected), "{q} -> {text}");
+    }
+    for question in ["猎场有什么宝石？", "驱灵祭坛和树精法阵分别给什么？"] {
+        let s = e.update(Say(question.into()), 2);
+        let reply = &s.history.last().unwrap().text;
+        assert!(
+            reply.contains("驱灵祭坛") && reply.contains("树精法阵") && !reply.contains("巨鸦")
+        );
+        assert!(e.update(Say("我拿了".into()), 2).campaign.marks.is_empty());
+    }
+    let s = e.update(Say("猎场有4级辅助宝石吗".into()), 4);
+    assert!(s.campaign.focus.is_empty() && s.history.last().unwrap().text.contains("没查到"));
+    assert!(
+        e.journal
+            .query("什么技能宝石适合我的角色？", 4001)
+            .is_none()
+    );
+    e.update(Say("驱灵祭坛给个提示".into()), 5);
+    assert!(
+        e.update(More, 6)
+            .history
+            .last()
+            .unwrap()
+            .text
+            .contains("圈内")
+    );
+    assert!(
+        e.update(Answer, 7)
+            .history
+            .last()
+            .unwrap()
+            .text
+            .contains("4级")
+    );
+    let s = e.update(Say("我拿了".into()), 8);
+    assert_eq!(s.campaign.marks.len(), 1);
+    assert_eq!(s.campaign.marks["hunting-ritual"], "done");
+    assert_eq!(s.campaign.next, "crow");
+}
+
+#[test]
+fn only_explicit_marks_persist_between_processes_and_slots_are_isolated() {
+    let dir = profile_dir();
+    let path = dir.join("poe2-progress-v2.json");
+    let mut e = game();
+    e.journal.attach_profiles(&dir);
     visit(&mut e, "G1_2", "克里费尔", 0, true);
     e.update(Mark("wolf:done".into()), 1);
     e.update(Mark("arbitrary:pending".into()), 2);
@@ -192,7 +271,7 @@ fn only_explicit_marks_persist_between_processes_and_slots_are_isolated() {
     let txt = fs::read_to_string(&path).unwrap();
     assert!(!txt.contains("克里费尔") && !txt.contains("arbitrary") && !txt.contains("external"));
     let mut e = game();
-    e.journal.attach(path.clone());
+    e.journal.attach_profiles(&dir);
     let s = e.update(State, 0);
     assert_eq!(s.campaign.profile, 2);
     assert_eq!(s.campaign.marks["letter"], "pending");
@@ -203,4 +282,64 @@ fn only_explicit_marks_persist_between_processes_and_slots_are_isolated() {
     );
     assert_eq!(e.update(Reset, 2).campaign.marks.len(), 1);
     fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn newer_marks_fork_all_profiles_only_on_change_and_leave_legacy_bytes_untouched() {
+    let dir = profile_dir();
+    let legacy = dir.join("poe2-progress-v1.json");
+    let current = dir.join("poe2-progress-v2.json");
+    let data = br#"{"profile":2,"auto_check":false,"slots":[{"crow":"done"},{"well":"pending"},{"vows":"skipped"}]}"#;
+    fs::write(&legacy, data).unwrap();
+    let mut e = game();
+    e.journal.attach_profiles(&dir);
+    assert!(!e.journal.save_error && !e.journal.save.auto_check);
+    assert_eq!(e.journal.save.profile, 2);
+    assert_eq!(e.journal.status("well"), "pending");
+    visit(&mut e, "G1_11", "猎场", 0, true);
+    e.update(AutoCheck(false), 1);
+    e.update(Mark("well:pending".into()), 2);
+    assert!(!current.exists());
+    e.update(Mark("hunting-ritual:done".into()), 3);
+    assert_eq!(fs::read(&legacy).unwrap(), data);
+    assert!(current.is_file());
+    let mut reopened = game();
+    reopened.journal.attach_profiles(&dir);
+    let save = &reopened.journal.save;
+    assert_eq!(save.profile, 2);
+    assert!(!save.auto_check);
+    assert_eq!(save.slots[0]["crow"], "done");
+    assert_eq!(save.slots[1]["well"], "pending");
+    assert_eq!(save.slots[1]["hunting-ritual"], "done");
+    assert_eq!(save.slots[2]["vows"], "skipped");
+    assert!(reopened.journal.candidate(4).is_none());
+    for damaged in [
+        "",
+        "bad data",
+        r#"{"profile":2,"auto_check":true,"slots":[{},{},{"unknown":"done"}]}"#,
+    ] {
+        fs::write(&current, damaged).unwrap();
+        let mut reopened = game();
+        reopened.journal.attach_profiles(&dir);
+        assert!(reopened.journal.save_error);
+        assert_eq!(reopened.journal.status("well"), "unsure");
+        reopened.update(Mark("hunting-dryad:done".into()), 0);
+        assert_eq!(fs::read_to_string(&current).unwrap(), damaged);
+        assert_eq!(fs::read(&legacy).unwrap(), data);
+    }
+    fs::remove_file(&current).unwrap();
+    fs::write(&legacy, "broken").unwrap();
+    let mut reopened = game();
+    reopened.journal.attach_profiles(&dir);
+    assert!(
+        reopened
+            .update(Mark("crow:done".into()), 0)
+            .campaign
+            .save_error
+    );
+    assert!(!current.exists());
+    assert_eq!(fs::read_to_string(&legacy).unwrap(), "broken");
+    fs::remove_file(&legacy).unwrap();
+    fs::remove_dir(dir).unwrap();
 }

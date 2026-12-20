@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import {
   BookOpen,
   Check,
+  CheckSquare,
   ChevronRight,
   Circle,
   Compass,
@@ -10,9 +11,11 @@ import {
   MapPinned,
   Search,
   Sparkles,
+  Square,
+  SquareMinus,
   X,
 } from 'lucide-react'
-import type { Action, Session } from './api'
+import { oldCoreHint, type Action, type Session } from './api'
 import data from '../data/poe2-cn.json'
 import { IconButton } from './Controls'
 import './atlas.css'
@@ -21,7 +24,8 @@ type Props = { s: Session; send: (action: Action, value?: string) => void }
 const maps = data.maps
 type Area = (typeof maps)[number]
 type Item = Area['rewards'][number]
-const permanent = maps.flatMap((a) => a.rewards).filter((r) => r.type === '永久')
+const tracked = ['必拿', '推荐'] as const
+const rewards = maps.flatMap((a) => a.rewards)
 const statuses = { unsure: '待核对', pending: '还没领', done: '已完成', skipped: '跳过' }
 const byKey = (key: string) => maps.find((m) => m.rewards.some((r) => r.key === key))
 const current = (s: Session) => maps.find((a) => a.name === s.campaign.area)
@@ -32,6 +36,32 @@ const active = (s: Session) => {
 const done = (s: Session, items: Item[]) =>
   items.filter((r) => s.campaign.marks[r.key] === 'done').length
 const label = (s: Session, r: Item) => statuses[s.campaign.marks[r.key] || 'unsure']
+const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+function matches(r: Item, query: string) {
+  // Also match common shorthand like “4级宝石” for “4级未切割的技能宝石”.
+  const gem = normalize(r.value).replace(/未切割的?/g, '')
+  const short = gem.replace(/(技能|辅助|精魂)宝石/g, '宝石')
+  return [r.title, r.type, r.priority, r.check, r.value, r.answer, gem, short]
+    .some((text) => normalize(text).includes(query))
+}
+
+function RewardProgress({ s, items, bars = false }: { s: Session; items: Item[]; bars?: boolean }) {
+  return (
+    <div className="reward-progress">
+      {tracked.map((tier) => {
+        const group = items.filter((r) => r.priority === tier)
+        const count = done(s, group)
+        return (
+          <div key={tier} data-priority={tier}>
+            <span>{tier === '必拿' ? '永久' : tier}</span>
+            <strong>{count} / {group.length}</strong>
+            {bars && <progress aria-hidden="true" value={count} max={group.length || 1} />}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 function Reference({ page, title }: { page: string; title: string }) {
   const [failed, fail] = useState(false)
   const url = 'https://poe2db.tw/cn/' + page
@@ -56,7 +86,7 @@ function Status({ r, s, send }: Props & { r: Item }) {
   return (
     <div className="checks" role="group" aria-label={r.title + '的状态'}>
       {Object.entries(statuses).map(([k, v]) => (
-        <button key={k} aria-pressed={v === label(s, r)} onClick={() => send('mark', r.key + ':' + k)}>
+        <button key={k} disabled={!s.overlay?.priorities} aria-pressed={v === label(s, r)} onClick={() => send('mark', r.key + ':' + k)}>
           {v}
         </button>
       ))}
@@ -81,10 +111,7 @@ export function MapReason({ s }: { s: Session }) {
 export function MapSummary({ s, send, browse }: Props & { browse: () => void }) {
   const c = s.campaign
   const zone = active(s)
-  const r =
-    zone?.rewards.find((x) => x.key === c.next) ||
-    zone?.rewards.find((x) => x.key === c.focus) ||
-    zone?.rewards[0]
+  const outdated = !s.overlay?.priorities
   if (!c.profile)
     return <section className="block subtle">请完全退出旧版后台，再打开新版地图清单。</section>
   return (
@@ -98,45 +125,43 @@ export function MapSummary({ s, send, browse }: Props & { browse: () => void }) 
           全部 {maps.length} 图
         </button>
       </div>
-      <button className="zone-card" onClick={browse}>
-        <span className="row">
-          <b>{zone?.name || '一、二章地图'}</b>
-          <ChevronRight />
-        </span>
-        <span>
-          {r ? r.title + ' · ' + r.value : zone?.tip || '按区域查看永久奖励与容易错过的支线。'}
-        </span>
-        {r && (
-          <span className="zone-state">
-            {label(s, r)}
-            {zone && zone.rewards.length > 1 ? ' · 本图共 ' + zone.rewards.length + ' 项' : ''}
+      <div className="zone-card">
+        <button className="zone-open" onClick={browse}>
+          <span className="row">
+            <b>{zone?.name || '一、二章地图'}</b>
+            <span>档案 {c.profile}</span>
+            <ChevronRight />
           </span>
-        )}
-      </button>
-      {r && (
-        <div className="row contextual">
-          <button onClick={() => send('clue', r.key)}>
-            <Sparkles />
-            给个线索
-          </button>
-          <button
-            onClick={() => send('mark', r.key + (c.marks[r.key] === 'done' ? ':unsure' : ':done'))}
-          >
-            {c.marks[r.key] === 'done' ? '撤销完成' : '确认完成'}
-          </button>
-        </div>
-      )}
-      <div className="row subtle">
-        <span>档案 {c.profile} · 永久奖励</span>
-        <strong>
-          {done(s, permanent)} / {permanent.length}
-        </strong>
+          {!zone?.rewards.length && (zone?.tip || '按区域查看永久奖励与容易错过的支线。')}
+        </button>
+        {zone?.rewards.map((r) => {
+          const checked = c.marks[r.key] === 'done'
+          const skipped = c.marks[r.key] === 'skipped'
+          const Mark = checked ? CheckSquare : skipped ? SquareMinus : Square
+          return (
+            <div className="zone-task" data-priority={r.priority} key={r.key}>
+              <button
+                role="checkbox"
+                aria-checked={checked}
+                disabled={outdated}
+                title={label(s, r) + ' · ' + (checked ? '撤销完成' : '确认完成')}
+                onClick={() => send('mark', r.key + (checked ? ':unsure' : ':done'))}
+              >
+                <Mark />
+                <span>
+                  <small>{r.priority}</small>{r.title}
+                  <span>{skipped ? '已跳过' : r.value}</span>
+                </span>
+              </button>
+              <IconButton label={'给个线索 · ' + r.title} disabled={outdated} onClick={() => send('clue', r.key)}>
+                <Sparkles />
+              </IconButton>
+            </div>
+          )
+        })}
       </div>
-      <div className="reward-track" aria-hidden="true">
-        {permanent.map((item, i) => (
-          <span key={item.key} className={i < done(s, permanent) ? 'earned' : ''} />
-        ))}
-      </div>
+      <RewardProgress s={s} items={rewards} bars />
+      {outdated && <p className="warning">{oldCoreHint}</p>}
       {c.saveError && (
         <p role="alert" className="warning">
           进度暂时只能保留在本局，请检查本地存档。
@@ -154,18 +179,12 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
   const [text, search] = useState('')
   const [selected, select] = useState(initial)
   const c = s.campaign
-  const query = text.trim().toLowerCase()
-  const items = maps
-    .filter((a) => a.act === act)
-    .flatMap((a) => a.rewards)
-    .filter((r) => r.type === '永久')
+  const outdated = !s.overlay?.priorities
+  const query = normalize(text)
   const visible = maps.filter(
     (a) =>
       (query
-        ? [a.name, a.tip, ...a.rewards.flatMap((r) => [r.title, r.value, r.answer])]
-            .join(' ')
-            .toLowerCase()
-            .includes(query)
+        ? normalize(a.name).includes(query) || normalize(a.tip).includes(query) || a.rewards.some((r) => matches(r, query))
         : a.act === act) &&
       (filter === '全部' ||
         (filter === '永久' && a.rewards.some((r) => r.type === '永久')) ||
@@ -176,6 +195,11 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
           ))),
   )
   const area = visible.includes(selected) ? selected : visible[0]
+  const chapterNo = area?.act ?? act
+  const items = maps.filter((a) => a.act === chapterNo).flatMap((a) => a.rewards)
+  const entries = query && area
+    ? [...area.rewards].sort((a, b) => Number(matches(b, query)) - Number(matches(a, query)))
+    : area?.rewards
   const list = useRef<HTMLDivElement>(null)
   const detail = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -224,6 +248,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
               本机档案
               <select
                 aria-label="本机档案"
+                disabled={outdated}
                 value={c.profile}
                 onChange={(e) => send('profile', e.target.value)}
               >
@@ -319,11 +344,11 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
                     <p>{area.tip}</p>
                   </div>
                 </div>
-                {area.rewards.map((r) => (
+                {entries?.map((r) => (
                   <section className="entry-detail" key={r.key}>
                     <div className="row">
                       <h3>{r.title}</h3>
-                      <small>{r.type}</small>
+                      <small data-priority={r.priority}>{r.priority} · {r.type}</small>
                     </div>
                     <strong>{r.value}</strong>
                     {r.key === 'vows' && (
@@ -350,6 +375,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
                     <div className="row">
                       <button
                         className="route"
+                        disabled={outdated}
                         onClick={() => {
                           send('clue', r.key)
                           close()
@@ -388,22 +414,17 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
           </section>
         </div>
         <div className="atlas-bottom row">
-          <span>
-            {c.saveError
-              ? '保存失败 · 仅本局有效'
-              : '档案 ' +
-                c.profile +
-                ' · 第 ' +
-                act +
-                ' 章永久奖励 ' +
-                done(s, items) +
-                ' / ' +
-                items.length +
-                '　·　换角色请手动切换档案'}
-          </span>
+          {outdated ? <span className="warning">{oldCoreHint}</span> : (
+            <div className="chapter-progress">
+              <span>第 {chapterNo} 章</span>
+              <RewardProgress s={s} items={items} />
+              {c.saveError && <span className="warning">保存失败 · 仅本局有效</span>}
+            </div>
+          )}
           <label title="开启后只在回城时询问本局去过的永久奖励，明确标记未领的事项仍会提醒。">
             <input
               type="checkbox"
+              disabled={outdated}
               checked={c.autoCheck}
               onChange={(e) => send('auto_check', e.target.checked ? 'on' : 'off')}
             />{' '}

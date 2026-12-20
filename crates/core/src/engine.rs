@@ -136,28 +136,37 @@ impl<A: Adapter> Engine<A> {
     /// The coaching window for a town arrival expires after 60 seconds, but
     /// the player is still in town. Don't use the time-limited UI location.
     #[cfg(windows)]
-    pub fn checklist_summary(&self, now: u64) -> (&'static str, usize) {
+    pub fn checklist_summary(&self, now: u64) -> (&'static str, usize, usize) {
         let log = &self.sensing;
         if log.status == "paused" {
-            return ("paused", 0);
+            return ("paused", 0, 0);
         }
         if log.status != "watching" || log.historical || log.manual {
-            return ("waiting", 0);
+            return ("waiting", 0, 0);
         }
         if log.loading {
-            return ("loading", 0);
+            return ("loading", 0, 0);
         }
         if matches!(self.location, Place::Town(_)) && self.automatic_place {
-            return ("town", 0);
+            return ("town", 0, 0);
         }
         if !self.live_field() || !self.journal.current_area_is(&log.area) {
-            return ("waiting", 0);
+            return ("waiting", 0, 0);
         }
+        let filtered = self.journal.filtered_pending();
         let Some(map) = self.checklist(now) else {
-            return ("empty", 0);
+            return (
+                if filtered == 0 { "empty" } else { "filtered" },
+                0,
+                filtered,
+            );
         };
         let pending = map.rows.iter().filter(|r| !r.done).count();
-        (if pending == 0 { "undo" } else { "ready" }, pending)
+        (
+            if pending == 0 { "undo" } else { "ready" },
+            pending,
+            filtered,
+        )
     }
 
     // Local UI only. Do not route these clicks through conversation actions
@@ -768,7 +777,7 @@ impl<A: Adapter> Engine<A> {
         }
         match action {
             State | Stop | Watch(_) | CheckUpdate | InstallUpdate(_) | Overlay(_)
-            | OverlayDemo(_) => {}
+            | OverlayDemo(_) | OverlayPriority(_) => {}
             Mark(value) => {
                 if let Some((key, status)) = value.split_once(':')
                     && let Some(text) = self.journal.mark(key, status, t)

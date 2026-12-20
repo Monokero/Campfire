@@ -1,35 +1,134 @@
 .block.atlas-summary {
   gap: 10px;
 }
+[data-priority='必拿'] { --priority: var(--warm); }
+[data-priority='推荐'] { --priority: var(--green); }
+[data-priority='可选'] { --priority: #96bbdf; }
+[data-priority='探索'] { --priority: #c9afec; }
 .zone-card {
-  display: grid;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.zone-card :where(.zone-open, [role='checkbox']) {
+  background: transparent;
+  border-color: transparent;
+  white-space: normal;
   text-align: left;
+}
+.zone-open {
+  display: grid;
   justify-content: stretch;
   gap: 5px;
   width: 100%;
-  white-space: normal;
-  background: var(--base);
   font-size: 12.5px;
   color: var(--muted);
-  padding: 11px 12px;
+  padding: 8px 10px;
   line-height: 1.65;
 }
+.zone-open .row {
+  gap: 4px;
+  font-size: 12px;
+}
 .zone-card b {
+  margin-right: auto;
   color: var(--text);
   font-size: 14px;
   font-weight: 600;
 }
-.zone-state,
-.zone-card svg,
+.zone-open svg,
 .atlas-brand svg,
 .map-reason,
 .warning {
   color: var(--light);
 }
-.contextual button {
+.zone-task {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 2px 3px;
+}
+.zone-task [role='checkbox'] {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  align-items: flex-start;
+  padding: 4px;
+  font-size: 13px;
+  gap: 6px;
+}
+.zone-task svg {
+  margin-top: 3px;
+  width: 15px;
+  height: 15px;
+}
+.zone-task [role='checkbox'] svg,
+.zone-task small,
+.entry-detail small[data-priority],
+.reward-progress > div > span {
+  color: var(--priority);
+}
+.zone-task small {
   font-size: 12px;
-  min-height: 30px;
-  padding: 4px 7px;
+  margin-right: 6px;
+}
+.zone-task [role='checkbox'] span span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  text-wrap: balance;
+}
+.zone-task [aria-checked='true'] > span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.zone-task .icon-button {
+  min-width: 26px;
+  min-height: 28px;
+  padding: 0;
+}
+.zone-task .icon-button svg {
+  margin-top: 0;
+  width: 15px;
+  height: 15px;
+}
+.chapter-progress,
+.reward-progress {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 12px;
+}
+.reward-progress > div {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.chapter-progress .reward-progress > div {
+  flex: none;
+}
+.reward-progress strong {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text);
+}
+.reward-progress progress {
+  display: block;
+  grid-column: 1 / -1;
+  appearance: none;
+  height: 4px;
+  width: 100%;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.reward-progress progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.reward-progress progress::-webkit-progress-value {
+  background: var(--priority);
 }
 .map-reason {
   font-size: 12px;
@@ -372,5 +471,17 @@ dialog.atlas {
   }
   .zone-detail {
     padding: 18px 22px;
+  }
+}
+@media (max-width: 1010px) {
+  .zone-task {
+    padding-inline: 2px;
+  }
+  .zone-task [role='checkbox'] {
+    padding-inline: 3px 0;
+    gap: 4px;
+  }
+  .zone-task .icon-button {
+    min-width: 24px;
   }
 }

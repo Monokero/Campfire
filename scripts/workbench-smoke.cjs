@@ -4,7 +4,8 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const fs = require('node:fs')
 const { execFileSync } = require('node:child_process')
-const { createSession, delay } = require('./headless-workbench.cjs')
+const { createSession, delay, reveal } = require('./headless-workbench.cjs')
+const { maps } = require('../data/poe2-cn.json')
 
 const qa = createSession(process.argv[2])
 const output = path.resolve(process.argv[3] || '.tools/workbench')
@@ -12,11 +13,19 @@ fs.mkdirSync(output, { recursive: true })
 
 async function fits(page) {
   const clipped = await page.evaluate(() => {
-    const selectors = 'header,aside,main,button,summary,dialog,.entry,.banner,[role=tooltip]'
+    const selectors = 'header,aside,main,button,summary,dialog,.entry,.banner,[role=tooltip],' +
+      '.zone-task,.zone-card,.reward-progress,.zone-detail,.entry-detail,.overlay-choices,.atlas-shell'
     const list = Array.from(document.querySelectorAll(selectors))
-    return [document.documentElement, ...list]
+    const issues = [document.documentElement, ...list]
       .filter((item) => item.clientWidth && item.scrollWidth > item.clientWidth + 1)
       .map((item) => item.getAttribute('aria-label') || item.className || item.tagName)
+    for (const count of document.querySelectorAll('.reward-progress strong')) {
+      const range = document.createRange()
+      range.selectNodeContents(count)
+      if (new Set(Array.from(range.getClientRects(), (r) => r.top)).size > 1)
+        issues.push('wrapped reward count ' + count.innerText)
+    }
+    return issues
   })
   assert.deepEqual(clipped, [])
 }
@@ -76,6 +85,7 @@ async function run() {
   const dialog = page.getByRole('dialog', { name: '置顶清单', exact: true })
   const panelSwitch = page.getByRole('switch', { name: '自动显示置顶清单' })
   const shot = async (name) => {
+    if (name !== 'tooltip') await page.mouse.move(0, 0)
     await fits(page)
     await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' })
   }
@@ -166,6 +176,88 @@ async function run() {
   if ((await button('提醒依据与记录').getAttribute('aria-expanded')) === 'false') {
     await button('提醒依据与记录').click()
   }
+  qa.area('G1_11', '猎场')
+  await page.getByRole('heading', { name: '猎场', exact: true }).waitFor()
+  const tasks = page.locator('.zone-task [role=checkbox]')
+  const task = (title) => tasks.filter({ hasText: title })
+  const progress = async (permanent, recommended) => {
+    const bars = page.locator('.atlas-summary .reward-progress')
+    const count = (tier) => bars.locator('[data-priority="' + tier + '"] strong').innerText()
+    assert.equal(await count('必拿'), permanent + ' / 9')
+    const total = maps.flatMap((m) => m.rewards).filter((r) => r.priority === '推荐').length
+    assert.equal(await count('推荐'), recommended + ' / ' + total)
+  }
+  const check = async (title, checked) => {
+    await task(title).click()
+    await task(title).and(page.locator('[aria-checked="' + checked + '"]')).waitFor()
+  }
+  assert.equal(await tasks.count(), 3)
+  assert.match(await task('驱灵祭坛').innerText(), /4级未切割的技能宝石/)
+  assert.match(await task('树精法阵').innerText(), /1级未切割的辅助宝石/)
+  await progress(0, 0)
+  await shot('hunting-workbench')
+  await entry.click()
+  await dialog.getByText(/本图有 3 项待办/).waitFor()
+  await shot('hunting-priorities')
+  const toggle = async (name, on) => {
+    await dialog.getByRole('button', { name, pressed: !on }).click()
+    await dialog.getByRole('button', { name, pressed: on }).waitFor()
+  }
+  await toggle('推荐', false)
+  await dialog.getByText(/本图有 1 项待办，另有 2 项已筛除/).waitFor()
+  await toggle('可选', true)
+  await toggle('探索', true)
+  assert.deepEqual(qa.status().overlay.priorities,
+    { recommended: false, optional: true, exploration: true })
+  await toggle('可选', false)
+  await toggle('探索', false)
+  await button('查看全部地图').click()
+  const atlas = page.getByRole('dialog', { name: '一、二章地图清单' })
+  const search = atlas.getByRole('textbox', { name: '搜索地图与奖励' })
+  for (const query of ['驱灵祭坛', '4级宝石']) {
+    await search.fill(query)
+    await atlas.locator('.zone-list button').filter({ hasText: '猎场' }).click()
+    await atlas.locator('.entry-detail').first().getByRole('heading', { name: '驱灵祭坛' }).waitFor()
+    assert.equal(await atlas.locator('.entry-detail').count(), 3)
+  }
+  await atlas.locator('.entry-detail').first().locator('summary').click()
+  await atlas.getByText(/在驱灵祭坛圈内击杀足够的怪物/).waitFor()
+  await shot('hunting-atlas')
+  await resize(890, 630)
+  await shot('hunting-atlas-small')
+  await button('关闭地图清单').click()
+  for (const item of await tasks.all()) await visibleOnScreen(item)
+  await shot('hunting-small')
+  await check('驱灵祭坛', true)
+  assert.deepEqual(qa.status().campaign.marks, { 'hunting-ritual': 'done' })
+  await progress(0, 1)
+  await check('悬铃巨鸦', true)
+  assert.equal(qa.status().campaign.next, '')
+  await progress(1, 1)
+  await entry.click()
+  await dialog.getByText(/还有 1 项待办未选入浮窗/).waitFor()
+  await toggle('推荐', true)
+  await dialog.getByText(/本图有 1 项待办/).waitFor()
+  await button('关闭置顶清单').click()
+  await check('树精法阵', true)
+  await progress(1, 2)
+  assert.equal(qa.status().overlay.reason, 'empty')
+  await check('驱灵祭坛', false)
+  await progress(1, 1)
+  assert.deepEqual(qa.status().campaign.marks, { crow: 'done', 'hunting-dryad': 'done' })
+  qa.area('G1_7', '永恒园林')
+  await page.getByRole('heading', { name: '永恒园林', exact: true }).waitFor()
+  assert.equal(await tasks.count(), 4)
+  for (const item of await tasks.all()) await visibleOnScreen(item)
+  await shot('cemetery-small')
+  await reveal(page, 'reports')
+  await button('我回城了').click()
+  await page.getByRole('button', { name: '我回城了', pressed: true }).waitFor()
+  assert.equal(qa.status().sensing.manual, true)
+  assert.equal(qa.status().overlay.reason, 'waiting')
+  await page.locator('details.reports summary').click()
+  await resize(1200, 800)
+  console.log('PASS: Hunting Grounds, progress, category switches, gem search, four rows, manual report')
   qa.area('G2_4_1', '克斯', 21)
   await page.getByRole('heading', { name: '克斯', exact: true }).waitFor()
   await shot('keth')
@@ -175,6 +267,11 @@ async function run() {
   qa.dispatch({ type: 'mark', value: 'queen:done' })
   await dialog.getByText(/本图有 1 项待办/).waitFor()
   qa.area('G1_1', '污流河畔')
+  await dialog.getByText(/还有 1 项待办未选入浮窗/).waitFor()
+  await toggle('可选', true)
+  await dialog.getByText(/本图有 1 项待办/).waitFor()
+  await toggle('可选', false)
+  qa.area('G1_10', '盘根幽穴')
   await dialog.getByText(/这张地图没有待办/).waitFor()
   await dialog.getByRole('button', { name: '关闭置顶清单' }).click()
   await dialog.waitFor({ state: 'hidden' })

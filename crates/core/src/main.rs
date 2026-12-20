@@ -58,7 +58,7 @@ fn serve(inherit: bool) -> io::Result<()> {
         .open(dir.join("daemon.lock"))?;
     lock.try_lock()
         .map_err(|_| io::Error::other("Campfire is already running"))?;
-    engine.journal.attach(dir.join("poe2-progress-v1.json"));
+    engine.journal.attach_profiles(&dir);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;
     let mut bytes = [0u8; 32];
@@ -87,6 +87,8 @@ fn serve(inherit: bool) -> io::Result<()> {
     let mut panel = overlay::Overlay::start(mode);
     #[cfg(windows)]
     let mut controls = overlay::Controls::new(&dir, mode);
+    #[cfg(windows)]
+    engine.journal.configure_checklist(controls.priorities());
     #[cfg(windows)]
     let mut updates = update::Updates::new();
     if engine.voice {
@@ -121,7 +123,9 @@ fn serve(inherit: bool) -> io::Result<()> {
                 client.set_nonblocking(false)?;
                 if let Some(mut action) = receive(&client, &endpoint.token) {
                     #[cfg(windows)]
-                    controls.handle(&mut action);
+                    if controls.handle(&mut action) {
+                        engine.journal.configure_checklist(controls.priorities());
+                    }
                     #[cfg(windows)]
                     updates.handle(&mut action);
                     if !matches!(action, Action::State) {

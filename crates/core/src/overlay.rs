@@ -554,6 +554,55 @@ mod tests {
     }
 
     #[test]
+    fn expanded_checklist_keeps_every_row_clickable_inside_the_game() {
+        use crate::{engine::Adapter, poe2::Poe2};
+        let atlas: serde_json::Value = serde_json::from_str(Poe2.atlas()).unwrap();
+        let max_rows = atlas["maps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["rewards"].as_array().unwrap().len())
+            .max()
+            .unwrap();
+        assert!(max_rows >= 3);
+        let work = RECT {
+            left: 40,
+            top: 30,
+            right: 1320,
+            bottom: 750,
+        };
+        let prefs = Preferences {
+            x: 1.,
+            y: 1.,
+            folded: false,
+        };
+        for dpi in [96, 120, 144, 168, 192] {
+            for count in 3..=max_rows {
+                let frame = Frame::fit(work, dpi, count, &prefs).unwrap();
+                assert_eq!(frame.x + frame.width, work.right);
+                assert_eq!(frame.y + frame.height, work.bottom);
+                for i in 0..count {
+                    let pt = POINT {
+                        x: px(18, dpi),
+                        y: px(HEADER + ROW * i as i32 + ROW / 2, dpi),
+                    };
+                    assert_eq!(frame.hit(pt, count), Some(Hit::Row(i)));
+                }
+                assert_eq!(
+                    frame.hit(
+                        POINT {
+                            x: 5,
+                            y: frame.height - 1
+                        },
+                        count
+                    ),
+                    None
+                );
+            }
+        }
+    }
+
+    #[test]
     fn clamp_to_game_on_negative_coordinates_and_scaled_displays() {
         let area = RECT {
             left: -1920,

@@ -27,18 +27,22 @@ export type Action =
   | 'watch'
   | 'overlay'
   | 'overlay_demo'
+  | 'overlay_priority'
   | 'clue'
   | 'mark'
   | 'profile'
   | 'auto_check'
   | 'model'
 export type Line = { at: number; kind: 'coach' | 'user' | 'alert' | 'event' | 'evidence'; text: string }
+export type PriorityPrefs = { recommended: boolean; optional: boolean; exploration: boolean }
 export type Session = {
   update?: string
   overlay?: {
     enabled: boolean
-    reason: 'off' | 'unavailable' | 'paused' | 'waiting' | 'loading' | 'town' | 'empty' | 'ready' | 'undo'
+    reason: 'off' | 'unavailable' | 'paused' | 'waiting' | 'loading' | 'town' | 'empty' | 'ready' | 'undo' | 'filtered'
     pending: number
+    priorities?: PriorityPrefs
+    filtered?: number
     demo: 'off' | 'starting' | 'on' | 'stopping' | 'missing' | 'failed'
     saveError: boolean
   } | null
@@ -84,6 +88,7 @@ export type Session = {
   topic: 'death' | 'reward' | 'gear'
   level: number
 }
+export const oldCoreHint = '请从托盘完全退出旧版篝火，再打开新版以启用分类和勾选。'
 export const attach = () => invoke<Session>('attach')
 export const dispatch = (type: Action, value?: string) =>
   invoke<Session>('dispatch', {
