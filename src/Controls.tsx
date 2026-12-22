@@ -79,9 +79,10 @@ function ButtonTip({ anchor, id, text, onHide }: {
   )
 }
 
-export function Dialog({ title, icon, close, children }: {
+export function Dialog({ title, icon, headerAction, close, children }: {
   title: string
   icon?: ReactNode
+  headerAction?: ReactNode
   close: () => void
   children: ReactNode
 }) {
@@ -97,7 +98,10 @@ export function Dialog({ title, icon, close, children }: {
       ref={ref}
       className="panel-dialog"
       aria-labelledby={id}
-      onCancel={close}
+      onCancel={(event) => {
+        // Escape in a nested dialog closes just the topmost layer.
+        if (event.target === event.currentTarget) close()
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) close()
       }}
@@ -105,6 +109,7 @@ export function Dialog({ title, icon, close, children }: {
       <div className="dialog-content">
         <div className="row dialog-head">
           <h2 id={id}>{icon}{title}</h2>
+          {headerAction}
           <IconButton label={title.endsWith('？') ? '关闭确认窗口' : '关闭' + title} onClick={close}><X /></IconButton>
         </div>
         {children}

@@ -1,3 +1,11 @@
+.panel-dialog:has(> .dialog-content > .model-choice) { width: min(476px, 94vw); }
+.panel-dialog > .dialog-content:has(> .model-choice) { gap: 16px; }
+.dialog-head .usage-link {
+  margin-left: auto;
+  margin-right: 8px;
+  color: var(--light);
+  font-size: 13px;
+}
 .model-choice {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -9,7 +17,7 @@
 }
 .cloud-settings {
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 .cloud-settings strong { font-size: 14px; }
 .cloud-settings label { font-size: 13px; color: var(--muted); }
@@ -22,6 +30,87 @@
   padding-inline: 5px;
 }
 .cloud-settings .buttons { flex-wrap: wrap; }
+.model-startup {
+  background: var(--surface);
+  border-radius: 9px;
+  padding: 12px 14px;
+}
+.model-startup label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 14px;
+}
+.model-startup input[type=checkbox] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--warm);
+  cursor: pointer;
+}
+.model-startup span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.model-startup input:checked ~ span { color: var(--green); }
+.model-startup label span.unsaved { color: var(--warm); }
+.model-startup p { margin: 4px 0 0 24px; font-size: 12px; }
+
+.panel-dialog:has(> .dialog-content > .usage-report) { width: min(654px, 94vw); }
+.panel-dialog:has(> .dialog-content > .usage-report.wide) { width: min(808px, 94vw); }
+.dialog-content:has(> .usage-report) { gap: 14px; }
+.usage-report {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  font-size: 13px;
+}
+.usage-caption { color: var(--muted); }
+.usage-caption strong { color: var(--text); font-size: 14px; }
+.usage-caption span { font-size: 12px; }
+.usage-report table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.usage-report.wide table { font-size: 12px; }
+.usage-report :is(th, td) {
+  padding: 6px 7px;
+  font-weight: 400;
+  text-align: inherit;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.usage-report th:first-child { text-align: left; width: 96px; }
+.usage-report th:nth-child(-n+4) { min-width: 48px; }
+.usage-report th:nth-child(4) { min-width: 70px; }
+.usage-report time { font: inherit; color: inherit; }
+.usage-report thead, .usage-report .unused { color: var(--muted); }
+.usage-report tr.overall { color: var(--light); background: var(--deep); }
+.usage-report tr.overall > *, .usage-report td:last-child { font-weight: 600; }
+.usage-report .loss { color: var(--warm); }
+.usage-report .today th { color: var(--green); }
+.usage-report .today span { margin-left: 6px; font-size: 12px; }
+.usage-report td:last-child { position: relative; }
+.usage-report .usage-bar {
+  position: absolute;
+  bottom: 1px;
+  right: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--warm);
+  opacity: 0.58;
+}
+.usage-report .today .usage-bar { background: var(--green); }
+.usage-notes p { font-size: 12px; line-height: 1.65; }
+@media (max-height: 670px) {
+  .usage-report { gap: 8px; }
+  .usage-report :is(th, td) { padding-block: 4px; }
+}
 button.cloud-indicator {
   display: inline-flex;
   color: var(--warm);

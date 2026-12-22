@@ -10,7 +10,21 @@ use std::{
     time::{Duration, Instant},
 };
 
-type Reply = Result<String, &'static str>;
+use crate::model::usage::Tokens;
+pub struct Reply {
+    pub result: Result<String, &'static str>,
+    pub tokens: Option<Tokens>,
+    pub partial: bool,
+}
+impl Reply {
+    fn failed(code: &'static str) -> Self {
+        Self {
+            result: Err(code),
+            tokens: None,
+            partial: false,
+        }
+    }
+}
 const MAX: u64 = 256 * 1024;
 
 pub struct Request {
@@ -22,7 +36,7 @@ pub struct Request {
 impl Request {
     pub fn failed(code: &'static str) -> Self {
         let (tx, result) = mpsc::channel();
-        let _ = tx.send(Err(code));
+        let _ = tx.send(Reply::failed(code));
         Self {
             child: None,
             result,
@@ -109,7 +123,7 @@ impl Request {
                 {
                     parse(&bytes, &key, test)
                 } else {
-                    Err("offline")
+                    Reply::failed("offline")
                 };
                 let _ = tx.send(reply);
             })
@@ -118,19 +132,21 @@ impl Request {
     }
     pub fn poll(&mut self) -> Option<Reply> {
         if Instant::now() >= self.deadline {
-            return Some(Err("timeout"));
+            return Some(Reply::failed("timeout"));
         }
         if let Some(child) = self.child.as_mut() {
             match child.try_wait() {
                 Ok(None) => return None,
                 Ok(Some(status)) if status.success() => self.child = None,
-                Ok(Some(status)) if status.code() == Some(28) => return Some(Err("timeout")),
-                _ => return Some(Err("offline")),
+                Ok(Some(status)) if status.code() == Some(28) => {
+                    return Some(Reply::failed("timeout"));
+                }
+                _ => return Some(Reply::failed("offline")),
             }
         }
         match self.result.try_recv() {
             Ok(reply) => Some(reply),
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err("failed")),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Reply::failed("failed")),
             Err(mpsc::TryRecvError::Empty) => None,
         }
     }
@@ -170,8 +186,33 @@ fn destination(key: &str) -> Result<(String, &'static str), &'static str> {
 
 fn parse(bytes: &[u8], key: &str, test: bool) -> Reply {
     let mut parts = bytes.rsplitn(2, |&b| b == b'\n');
-    let code = parts.next().ok_or("failed")?;
-    let body = parts.next().ok_or("failed")?;
+    let code = parts.next().unwrap_or_default();
+    let body = parts.next().unwrap_or_default();
+    let json: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let tokens = Tokens::deepseek(&json);
+    let mut result = content(&json, code, key, test);
+    let finish = &json["choices"][0]["finish_reason"];
+    let partial =
+        !test && (matches!(result, Err("incomplete")) || (result.is_ok() && finish != "stop"));
+    if partial && let Ok(text) = &mut result {
+        text.push_str(if finish == "length" {
+            "（本次回答达到输出上限，内容可能不完整。）"
+        } else {
+            "（服务未确认回答是否完整。）"
+        });
+    }
+    Reply {
+        result,
+        tokens,
+        partial,
+    }
+}
+fn content(
+    reply: &serde_json::Value,
+    code: &[u8],
+    key: &str,
+    test: bool,
+) -> Result<String, &'static str> {
     match code {
         b"200" => {}
         b"401" | b"403" => return Err("invalid"),
@@ -181,7 +222,6 @@ fn parse(bytes: &[u8], key: &str, test: bool) -> Reply {
         [b'3', _, _] => return Err("blocked"),
         _ => return Err("failed"),
     }
-    let reply: serde_json::Value = serde_json::from_slice(body).map_err(|_| "failed")?;
     if test {
         return reply["data"]
             .as_array()
@@ -193,17 +233,37 @@ fn parse(bytes: &[u8], key: &str, test: bool) -> Reply {
         .as_str()
         .unwrap_or("")
         .trim();
-    if text.is_empty() || text.contains(key) || credential::looks_like_key(text) {
+    if text.contains(key) || credential::looks_like_key(text) {
         return Err("failed");
+    }
+    if text.is_empty()
+        || reply.get("error").is_some()
+        || reply["choices"][0]
+            .get("finish_reason")
+            .is_some_and(|v| !matches!(v.as_str(), Some("stop" | "length")))
+    {
+        return Err("incomplete");
     }
     Ok(text.chars().take(1000).collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[test]
+    fn missing_or_abnormal_completion_is_not_a_success() {
+        let bytes = br#"{"choices":[{"message":{"content":"partial"}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
+200"#;
+        let reply = super::parse(bytes, "synthetic", false);
+        assert!(reply.partial && reply.tokens.is_some());
+        assert!(reply.result.unwrap().contains("未确认"));
+        let aborted = br#"{"choices":[{"message":{"content":"partial"},"finish_reason":"aborted"}]}
+200"#;
+        let reply = super::parse(aborted, "synthetic", false);
+        assert!(reply.partial && reply.result.is_err());
+    }
     #[test]
     fn only_expected_success_body_can_be_displayed() {
+        let parse = |bytes: &[u8], key: &str, test: bool| super::parse(bytes, key, test).result;
         let key = "sk-test-only-for-unit-tests";
         let bad = format!("{{\"choices\":[{{\"message\":{{\"content\":\"{key}\"}}}}]}}\n200");
         assert_eq!(parse(bad.as_bytes(), key, false), Err("failed"));
@@ -219,7 +279,7 @@ mod tests {
         );
         assert_eq!(
             parse(
-                b"{\"choices\":[{\"message\":{\"content\":\"OK\"}}]}\n200",
+                b"{\"choices\":[{\"message\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n200",
                 key,
                 false
             ),

@@ -1,5 +1,10 @@
 use crate::journal::Recognition;
+use crate::model::{
+    startup::Preferences,
+    usage::{Answer as ModelAnswer, Ledger, Provider},
+};
 use campfire_protocol::{Action, Entry, Sensing, Snapshot};
+use campfire_protocol::{credential::Operation, model::Startup};
 
 /// Normalized evidence from an adapter. Historical signals may update labels but never arm timers.
 pub enum Signal {
@@ -107,8 +112,13 @@ pub struct Engine<A> {
     pub voice: bool,
     pub speech: Option<String>,
     model: String,
+    // Never reuse UI history here. It includes private reminders, local commands
+    // and replies from other providers.
+    ollama_history: Vec<Entry>,
     pub cloud: crate::deepseek::Cloud,
-    pub pending: Option<std::sync::mpsc::Receiver<String>>,
+    pub pending: Option<std::sync::mpsc::Receiver<ModelAnswer>>,
+    preferences: Preferences,
+    ledger: Ledger,
 }
 fn record(list: &mut Vec<Entry>, at: u64, kind: &str, text: &str) {
     if list.len() == MAX_HISTORY {
@@ -218,11 +228,20 @@ impl<A: Adapter> Engine<A> {
             voice: false,
             speech: None,
             model: String::new(),
+            ollama_history: Vec::new(),
             cloud: crate::deepseek::Cloud::default(),
             pending: None,
+            preferences: Preferences::default(),
+            ledger: Ledger::default(),
         };
         eng.welcome();
         eng
+    }
+    pub fn attach_models(&mut self, dir: &std::path::Path) {
+        self.cloud.attach(dir);
+        self.preferences
+            .attach(dir, &mut self.cloud, &mut self.model);
+        self.ledger.attach(dir);
     }
     fn welcome(&mut self) {
         record(
@@ -296,6 +315,7 @@ impl<A: Adapter> Engine<A> {
     /// Discard the previous player's short-lived context. Keep user choices
     /// such as muted, quiet time, model and the global interruption budget.
     fn clear_player(&mut self) {
+        self.ollama_history.clear();
         self.journal.reset();
         self.pending = None;
         self.cloud.cancel_chat();
@@ -707,13 +727,26 @@ impl<A: Adapter> Engine<A> {
     }
     pub fn tick_ms(&mut self, now: u64) {
         if let Some(reply) = self.cloud.poll() {
-            record(&mut self.history, now - self.since, "coach", &reply);
+            self.ledger.record(Provider::Deepseek, &reply);
+            record(&mut self.history, now - self.since, "coach", &reply.text);
+        }
+        if !self.cloud.enabled && self.preferences.info.startup == Startup::Deepseek {
+            self.preferences.off();
         }
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok(reply) => {
                     self.pending = None;
-                    record(&mut self.history, now - self.since, "coach", &reply);
+                    self.ledger.record(Provider::Ollama, &reply);
+                    if reply.complete() {
+                        record(
+                            &mut self.ollama_history,
+                            now - self.since,
+                            "coach",
+                            &reply.text,
+                        );
+                    }
+                    record(&mut self.history, now - self.since, "coach", &reply.text);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.pending = None,
                 _ => {}
@@ -797,7 +830,7 @@ impl<A: Adapter> Engine<A> {
     pub fn update_ms(&mut self, action: Action, now: u64) -> Snapshot {
         use Action::*;
         let mut t = now - self.since;
-        if !matches!(action, State | Voice(_)) {
+        if !matches!(action, State | Voice(_) | ModelStartup(_)) {
             self.speech = None;
             if self.pending.take().is_some() | self.cloud.cancel_chat() {
                 self.mark(t, "场景或请求已变，忽略上次模型回答");
@@ -806,7 +839,7 @@ impl<A: Adapter> Engine<A> {
         // Do not echo a credential pasted into a general-purpose input or
         // include it in a later local/remote model prompt.
         let action = match action {
-            Say(ref raw) | Model(ref raw) | Note(ref raw)
+            Say(ref raw) | Model(ref raw) | ModelAuto(ref raw) | Note(ref raw)
                 if campfire_protocol::credential::looks_like_key(raw) =>
             {
                 record(
@@ -883,10 +916,18 @@ impl<A: Adapter> Engine<A> {
                     self.topic = topic;
                 }
                 self.level = 1;
+                // Drop a cancelled/failed question. Keep only complete exchanges
+                // from this model, bounded to six messages including this input.
+                if self.ollama_history.last().is_some_and(|m| m.kind == "user") {
+                    self.ollama_history.pop();
+                }
+                let excess = self.ollama_history.len().saturating_sub(5);
+                self.ollama_history.drain(..excess);
+                record(&mut self.ollama_history, t, "user", &input);
                 self.pending = Some(crate::model::ask(
                     &self.model,
                     self.game.name(),
-                    &self.history,
+                    &self.ollama_history,
                     self.deaths.len(),
                 ));
                 State
@@ -914,6 +955,7 @@ impl<A: Adapter> Engine<A> {
             self.sensing.manual = true;
             self.sensing.loading = false;
         }
+        let automatic = matches!(action, ModelAuto(_));
         match action {
             State | Stop | Watch(_) | CheckUpdate | InstallUpdate(_) | Overlay(_)
             | OverlayDemo(_) | OverlayPriority(_) => {}
@@ -981,18 +1023,40 @@ impl<A: Adapter> Engine<A> {
                 }
             }
             Deepseek(change) => {
+                let auto = matches!(change.operation, Operation::EnableAuto);
+                if matches!(change.operation, Operation::Enable | Operation::EnableAuto)
+                    || (matches!(change.operation, Operation::Delete)
+                        && self.preferences.info.startup != Startup::Ollama)
+                {
+                    self.preferences.off();
+                }
                 self.cloud.configure(change);
                 if self.cloud.enabled {
                     self.model.clear();
+                    self.ollama_history.clear();
+                    if auto {
+                        self.preferences
+                            .choose(Startup::Deepseek, &self.cloud, &self.model);
+                    }
                 }
             }
-            Model(name) => {
+            ModelStartup(startup) => {
+                self.preferences.choose(startup, &self.cloud, &self.model);
+            }
+            Model(name) | ModelAuto(name) => {
                 self.cloud.disable();
-                self.model = if name.len() > 80 || name.to_lowercase().contains("cloud") {
-                    String::new()
-                } else {
+                self.ollama_history.clear();
+                self.model = if crate::model::startup::local_model(&name) {
                     name
+                } else {
+                    String::new()
                 };
+                let startup = if automatic && !self.model.is_empty() {
+                    Startup::Ollama
+                } else {
+                    Startup::Off
+                };
+                self.preferences.choose(startup, &self.cloud, &self.model);
                 self.mark(
                     t,
                     if self.model.is_empty() {
@@ -1003,6 +1067,7 @@ impl<A: Adapter> Engine<A> {
                 );
             }
             Reset => {
+                self.ollama_history.clear();
                 self.journal.session_boundary();
                 self.journal.reset();
                 self.sensing = Sensing {
@@ -1135,6 +1200,8 @@ impl<A: Adapter> Engine<A> {
             muted: self.muted,
             model: self.model.clone(),
             deepseek: Some(self.cloud.info()),
+            model_settings: Some(self.preferences.info.clone()),
+            usage: Some(self.ledger.report()),
             thinking: self.pending.is_some() || self.cloud.thinking(),
             voice: self.voice,
             quiet_left: self.quiet_until.saturating_sub(t).div_ceil(SECOND),

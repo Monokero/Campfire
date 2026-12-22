@@ -60,7 +60,7 @@ fn serve(inherit: bool) -> io::Result<()> {
     lock.try_lock()
         .map_err(|_| io::Error::other("Campfire is already running"))?;
     engine.journal.attach_profiles(&dir);
-    engine.cloud.attach(&dir);
+    engine.attach_models(&dir);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;
     let mut bytes = [0u8; 32];

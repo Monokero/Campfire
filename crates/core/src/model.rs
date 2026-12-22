@@ -1,4 +1,6 @@
 //! Optional, explicitly selected Ollama chat. No game actions can originate here.
+pub mod startup;
+pub mod usage;
 use campfire_protocol::Entry;
 use serde_json::{Value, json};
 use std::{
@@ -9,10 +11,21 @@ use std::{
         mpsc,
     },
 };
+use usage::{Answer, Outcome, Tokens};
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 
-pub fn ask(model: &str, game: &str, history: &[Entry], deaths: usize) -> mpsc::Receiver<String> {
+fn write_json(file: &std::path::Path, data: &impl serde::Serialize) -> std::io::Result<()> {
+    let tmp = file.with_extension("json.tmp");
+    let result =
+        std::fs::write(&tmp, serde_json::to_vec(data)?).and_then(|()| std::fs::rename(&tmp, file));
+    if result.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result
+}
+
+pub fn ask(model: &str, game: &str, history: &[Entry], deaths: usize) -> mpsc::Receiver<Answer> {
     let (tx, rx) = mpsc::channel();
     if BUSY.swap(true, Ordering::SeqCst) {
         let _ = tx.send("上一轮本机推理还没结束，稍后再试，或先用下方的提示按钮。".into());
@@ -21,7 +34,11 @@ pub fn ask(model: &str, game: &str, history: &[Entry], deaths: usize) -> mpsc::R
     let payload = payload(model, game, history, deaths);
     std::thread::spawn(move || {
         let response = run(&payload).unwrap_or_else(|| {
-            "暂时没连上这个本机模型。检查 Ollama 和模型名，或切回本地引导。".to_owned()
+            Answer::new(
+                "暂时没连上这个本机模型。检查 Ollama 和模型名，或切回本地引导。".to_owned(),
+                Outcome::Failed,
+                None,
+            )
         });
         BUSY.store(false, Ordering::SeqCst);
         let _ = tx.send(response);
@@ -47,7 +64,18 @@ fn payload(model: &str, game: &str, history: &[Entry], deaths: usize) -> Value {
     }
     json!({"model":model,"stream":false,"messages":messages,"options":{"num_predict":320}})
 }
-fn run(payload: &Value) -> Option<String> {
+fn run(payload: &Value) -> Option<Answer> {
+    let port = if let Some(port) = std::env::var_os("CAMPFIRE_OLLAMA_TEST_PORT") {
+        if !std::env::var_os("CAMPFIRE_DATA_DIR")
+            .is_some_and(|p| std::path::Path::new(&p).is_absolute())
+            || !payload["model"].as_str()?.starts_with("test-")
+        {
+            return None;
+        }
+        port.to_str()?.parse::<u16>().ok().filter(|p| *p != 0)?
+    } else {
+        11434
+    };
     #[cfg(windows)]
     let mut cmd = Command::new(
         std::path::Path::new(&std::env::var_os("SystemRoot")?).join("System32/curl.exe"),
@@ -76,7 +104,7 @@ fn run(payload: &Value) -> Option<String> {
             "Content-Type: application/json",
             "--data-binary",
             "@-",
-            "http://127.0.0.1:11434/api/chat",
+            &format!("http://127.0.0.1:{port}/api/chat"),
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -91,9 +119,32 @@ fn run(payload: &Value) -> Option<String> {
     if sent.is_err() || !out.status.success() {
         return None;
     }
-    let reply: Value = serde_json::from_slice(&out.stdout).ok()?;
-    let text = reply["message"]["content"].as_str()?.trim();
-    (!text.is_empty()).then(|| text.chars().take(1000).collect())
+    Some(parse(&out.stdout))
+}
+fn parse(bytes: &[u8]) -> Answer {
+    let reply: Value = serde_json::from_slice(bytes).unwrap_or_default();
+    let tokens = Tokens::ollama(&reply);
+    let text = reply["message"]["content"]
+        .as_str()
+        .unwrap_or_default()
+        .trim();
+    if text.is_empty()
+        || reply.get("error").is_some()
+        || campfire_protocol::credential::looks_like_key(text)
+    {
+        return Answer::new(
+            "本机模型没有返回完整回答。".into(),
+            Outcome::Incomplete,
+            tokens,
+        );
+    }
+    let mut text: String = text.chars().take(1000).collect();
+    if reply["done"] != true || !matches!(reply["done_reason"].as_str(), Some("stop") | None) {
+        text.push_str("（本次回答未完整结束。）");
+        Answer::new(text, Outcome::Incomplete, tokens)
+    } else {
+        Answer::new(text, Outcome::Success, tokens)
+    }
 }
 
 #[test]

@@ -10,6 +10,8 @@ campfire-protocol.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 getrandom = "0.3"
+time = "0.3"
+sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
@@ -23,7 +25,6 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
 tray-icon = { version = "0.27.0", default-features = false }
-sha2 = "0.11"
 windows = { version = "0.62.2", features = ["Win32_Media_Speech", "Win32_System_Com", "Win32_System_SystemInformation"] }
 
 [target.'cfg(windows)'.build-dependencies]

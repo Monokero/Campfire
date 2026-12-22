@@ -1,6 +1,6 @@
 # 篝火 Campfire
 
-Windows x64 桌面预览版 0.5.0-preview.5。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.6。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
 **[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
 
@@ -59,9 +59,15 @@ data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-
 
 默认自动切换。重启或登录后，已关联的档案先显示「待确认」，暂停勾选，防止写错角色。已关联名字的新升级记录可触发切档。陌生升级只列为候选。同一角色紧邻的阵亡和击败详情可自动关联空档，没有空档会另建。上述规则来自本机国服样本，客户端没有提供可靠的当前角色 ID。队友进出记录用于排除他人，组队、改名或重用同名角色时请核对。
 
-档案保存在 `%LOCALAPPDATA%\Campfire\v1\poe2-progress-v3.json`。若不存在，按 v2、v1 顺序读取旧版三份档案及设置，第一次有效修改才写 v3。v1、v2 保留，之后两边进度独立，不能自动合并。preview.4 与 preview.5 共用 v3。记录新增的宝石后，强行单跑 preview.4 的旧后台会因不认识新条目而拒读、拒写。请保留进度文件，完全退出旧后台再打开新版。
+档案保存在 `%LOCALAPPDATA%\Campfire\v1\poe2-progress-v3.json`。若不存在，按 v2、v1 顺序读取旧版三份档案及设置，第一次有效修改才写 v3。v1、v2 保留，之后两边进度独立，不能自动合并。preview.4 至 preview.6 共用 v3。记录新增的宝石后，强行单跑 preview.4 的旧后台会因不认识新条目而拒读、拒写。请保留进度文件，完全退出旧后台再打开新版。
 
 浮窗类别偏好单独保存在 `checklist-priorities-v1.json`。进度文件不可读时，原文件保留并提示保存失败。新一局或退出不清除勾选，选择「待核对」可撤销单项记录。测试会话用 `CAMPFIRE_DATA_DIR` 隔离。
+
+## 模型设置和用量
+
+在对话框右下角点「模型设置」，选择 DeepSeek 或本机 Ollama。「随篝火启动自动启用」默认关闭。勾选后启用模型，或在已启用的模型下勾选并点「保存设置」。下次打开篝火将恢复该模型，不会自动发起问答，也不改变 Windows 开机启动项。更换密钥或模型名时需重新勾选。取消勾选并保存只影响下次启动，切回「本地引导」则立即停用并取消自动启用。
+
+设置窗口右上角的「模型用量」列出累计和最近 7 个本地自然日，可分别查看两个服务或合并查看。累计包含更早记录，从 preview.6 起跨重启保存。请求数包含失败，鼠标停在次数上可看成功数。输入、输出和合计只汇总有效 Token 数，缺失次数可与失败重合。仅记录本机篝火的自由问答，按结束日期计算。已取消或过期丢弃的问答、测试连接、本地规则和其他应用的用量不计入。未统计仍可能收费，请以平台账单为准。
 
 ## 实时感知
 
@@ -73,7 +79,7 @@ data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-
 
 ## 开始
 
-打开本地预览目录 `release/Campfire-0.5.0-preview.5` 中的 `campfire.exe`，保留同目录所有文件。关闭窗口只关前端。用右上角电源按钮或托盘菜单完全退出。预览包未签名，不安装系统服务，不设置自启动。
+打开本地预览目录 `release/Campfire-0.5.0-preview.6` 中的 `campfire.exe`，保留同目录所有文件。关闭窗口只关前端。用右上角电源按钮或托盘菜单完全退出。预览包未签名，不安装系统服务，不设置自启动。
 
 | 路径 | 职责 |
 |---|---|
@@ -82,7 +88,7 @@ data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-
 | crates/core/src/poe2/log.rs、watch.rs | 国服系统行解码、加载配对、本地日志增量读取 |
 | crates/core/src/voice.rs | 可选 Windows SAPI 主动提醒朗读 |
 | crates/core/src/tray.rs、crates/protocol/src/desktop.rs | Windows 托盘图标、菜单和同一会话的工作台定位 |
-| crates/core/src/model.rs | 可选本机 Ollama 自由问答，不得操作游戏 |
+| crates/core/src/model.rs、deepseek.rs、model/ | Ollama 与 DeepSeek 自由问答、启动偏好和本机用量汇总 |
 | crates/protocol | 消息类型、回环端口发现与本机客户端 |
 | src-tauri | Tauri 2 窗口生命周期、启动和连接后台 |
 | src | React + TypeScript 三栏工作台 |
@@ -112,9 +118,11 @@ pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 pwsh -NoProfile -File scripts/package-preview.ps1
 ```
 
-打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.5` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项默认目标、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
+打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.6` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项默认目标、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
 
 ### 其他检查
+
+`node scripts/model-settings-smoke.cjs target/release` 在隔离目录验证自动启用、密钥切换及最近七天的用量界面。`node scripts/model-usage-smoke.cjs target/release` 使用本机模拟服务验证计数、重启恢复和问答隔离。两项测试都不需要真实密钥。
 
 `pwsh -NoProfile -File scripts/tray-smoke.ps1 portable` 在交互式 Windows 桌面上启动隔离的测试后台。脚本向测试实例发送托盘回调，核验图标注册、打开、最小化恢复、关窗驻留、静音、重开和完全退出。回调消息号与窗口类名来自当前锁定的 tray-icon 版本，升级该依赖时需重新核对。
 
@@ -126,9 +134,10 @@ pwsh -NoProfile -File scripts/package-preview.ps1
 - 启动桌面后，命令行使用 `campfire-core.exe --status` 查看快照，用 `--send` 加 JSON 操作报点。状态会在没有任何窗口和请求时继续推进。
 - 一次跟踪一个角色、一条自定义约定、一项通用手动奖励和多项地图进度。新约定替换旧约定。按「切换区域」清零同区死亡；单纯回城再进图沿用原区域。重复点击同秒死亡会合并。按「新一局」清空局内信息，保留语音、静音和模型设置。仅展示最近 60 条各类记录。
 - 默认使用本地引导。对话输入区的「模型设置」可切换以下两种自由问答方式。报点、提醒和进度判定仍由本机处理。未集成语音输入、截图、PoB 或交易服务。
-  - **[Ollama](https://docs.ollama.com/api/chat)** 需要本机运行纯本地模型。发送最近至多 6 条普通对话和同区阵亡次数至本机 11434 端口，超时 45 秒。请勿将端口转发至外部。
+  - **[Ollama](https://docs.ollama.com/api/chat)** 需要本机运行纯本地模型。发送本模型最近至多 6 条问答消息、游戏名和同区阵亡次数至本机 11434 端口，超时 45 秒。请勿将端口转发至外部。
   - **DeepSeek Flash** 使用自己的 [API Key](https://platform.deepseek.com/api_keys)，按 [官方标准](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) 计费。「测试连接」只查询模型列表，不保存输入的密钥，也不检查余额。「保存并启用」后，每次自由提问只发送当次输入、游戏名、已确认的预置地图名（未知时省略）和近 8 分钟同区阵亡次数。不会附带历史对话或档案。请勿在问题中粘贴个人信息。30 秒超时或请求失败将切回本地引导。
-  - 密钥由当前 Windows 账户使用 DPAPI 加密保存在数据目录的 `deepseek.dpapi`，可在设置中替换或删除。关闭窗口只隐藏界面，完全退出后台后再启动需重新启用云端。删除本机密钥不会撤销平台上的密钥。
+  - 密钥由当前 Windows 账户使用 DPAPI 加密保存在数据目录的 `deepseek.dpapi`，可在设置中替换或删除。删除密钥或云端问答失败并退回本地时，DeepSeek 不再自动启用。删除本机密钥不会撤销平台上的密钥。
+  - 启动偏好保存在 `model-startup-v1.json`，只记选中的本地模型名或云端密钥密文的校验值。用量文件 `model-usage-v1.json` 只保存分服务计数和日期。切换角色、换密钥或新开一局都保留累计。
 - Windows 朗读只播报主动提醒，初始关闭，优先使用系统慧慧语音，找不到时尝试默认语音。手动操作会停止当前播报。后台只记录一次提醒，未启用朗读时关窗后需要重开才看到。
 - 手动验收按试用说明执行。测试自动覆盖不明状态不误报、八秒边界、取消、过期、同区死亡、优先级、冷却、静音和模型上下文。数值阈值仍需真人游戏校准。
 

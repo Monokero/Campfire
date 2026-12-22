@@ -22,7 +22,10 @@ const mock = http.createServer(async (req, res) => {
   }
   res.setHeader('Content-Type', 'application/json')
   if (req.url === '/models') res.end(JSON.stringify({ data: [{ id: 'deepseek-flash' }] }))
-  else res.end(JSON.stringify({ choices: [{ message: { content: '合成回复' } }] }))
+  else res.end(JSON.stringify({
+    choices: [{ message: { content: '合成回复' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+  }))
 })
 
 async function wait(fn) {

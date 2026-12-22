@@ -475,7 +475,7 @@ function App() {
       </footer>
       {modal === 'overlay' && <OverlayPanel s={s} send={request} close={close} browse={() => show('atlas')} />}
       {modal === 'atlas' && <Atlas s={s} send={request} close={close} />}
-      {modal === 'model' && <ModelSettings s={s} send={request} close={close} sync={set} />}
+      {modal === 'model' && <ModelSettings s={s} close={close} sync={set} />}
       {(modal === 'stop' || modal === 'reset' || modal === 'update') && (
         <Dialog title={modal === 'update' ? `更新到 ${selectedVersion}？` : modal === 'stop' ? '退出篝火和后台？' : '开始新一局？'} close={close}>
           <p>

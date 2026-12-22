@@ -2,6 +2,7 @@
 pub mod credential;
 #[cfg(windows)]
 pub mod desktop;
+pub mod model;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -65,6 +66,8 @@ pub enum Action {
     AutoSwitch(bool),
     AutoCheck(bool),
     Model(String),
+    ModelAuto(String),
+    ModelStartup(model::Startup),
     Deepseek(credential::Change),
     Reset,
     Stop,
@@ -204,6 +207,10 @@ pub struct Snapshot {
     pub model: String,
     #[serde(default)]
     pub deepseek: Option<credential::Info>,
+    #[serde(default)]
+    pub model_settings: Option<model::Settings>,
+    #[serde(default)]
+    pub usage: Option<model::Report>,
     pub thinking: bool,
     pub waiting: Option<u64>,
     pub reason: String,

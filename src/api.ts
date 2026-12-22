@@ -35,11 +35,28 @@ export type Action =
   | 'bind_profile'
   | 'auto_check'
   | 'model'
+  | 'model_auto'
+  | 'model_startup'
+export type Provider = 'deepseek' | 'ollama'
+export type Counts = {
+  success: number
+  failed: number
+  incomplete: number
+  unknown: number
+  missing: number
+  input: number
+  output: number
+  total: number
+}
+export type ModelUsage = { total: Counts; days: (Counts & { date: string })[] }
+export type Usage = Record<Provider, ModelUsage> & { saveError: boolean }
 export type Line = { at: number; kind: 'coach' | 'user' | 'alert' | 'event' | 'evidence'; text: string }
 export type PriorityPrefs = { recommended: boolean; optional: boolean; exploration: boolean }
 export type Character = { name: string; class: string; level: number }
 export type Session = {
   deepseek?: { enabled: boolean; saved: boolean; status: string } | null
+  modelSettings?: { startup: Provider | 'off'; saveError: boolean } | null
+  usage?: Usage | null
   update?: string
   overlay?: {
     enabled: boolean
@@ -100,7 +117,7 @@ export type Session = {
 }
 export const oldCoreHint = '请从托盘完全退出旧版篝火，再打开新版以启用分类和勾选。'
 export const attach = () => invoke<Session>('attach')
-export type KeyOperation = 'test' | 'enable' | 'delete'
+export type KeyOperation = 'test' | 'enable' | 'enable_auto' | 'delete'
 export const configureDeepSeek = (operation: KeyOperation, key: string) =>
   invoke<Session>('deepseek', { operation, key })
 export const dispatch = (type: Action, value?: string) =>

@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { Settings2 } from 'lucide-react'
-import { configureDeepSeek, type Action, type KeyOperation, type Session } from './api'
+import { ChartNoAxesColumn, Settings2 } from 'lucide-react'
+import { configureDeepSeek, dispatch, type KeyOperation, type Session } from './api'
 import { Dialog } from './Controls'
+import { UsageDialog } from './ModelUsage'
 import './model-settings.css'
 
 const labels = { local: '本地引导', ollama: 'Ollama', deepseek: 'DeepSeek' }
@@ -19,20 +20,27 @@ const notices: Record<string, string> = {
   timeout: '连接超时，请稍后再试。',
   failed: '服务未返回有效结果，请稍后再试。',
   blocked: '无法确认安全连接，请检查网络环境。',
+  incomplete: '本次回答不完整。',
   removed: '已删除本机密钥。',
 }
 type Props = {
   s: Session
-  send: (action: Action, value?: string) => void
   close: () => void
   sync: (s: Session) => void
 }
 
-export function ModelSettings({ s, send, close, sync }: Props) {
+export function ModelSettings({ s, close, sync }: Props) {
   const info = s.deepseek
   const active: Choice = info?.enabled ? 'deepseek' : s.model ? 'ollama' : 'local'
   const [choice, choose] = useState(active)
   const [name, edit] = useState(s.model)
+  const [usageOpen, showUsage] = useState(false)
+  // A draft applies to just one provider. Switching tabs does not persist it.
+  const [draft, setDraft] = useState<boolean>()
+  const automatic = s.modelSettings?.startup === choice
+  const auto = draft ?? automatic
+  const changed = automatic !== auto
+  const saveError = s.modelSettings?.saveError
   // Keep typed credentials out of the session, React state and the action queue.
   const input = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState(false)
@@ -42,15 +50,22 @@ export function ModelSettings({ s, send, close, sync }: Props) {
   const [showResult, report] = useState(info?.status === 'testing')
   const testing = info?.status === 'testing'
   const empty = !typed && !info?.saved
+  const sameOllama = active === 'ollama' && name.trim() === s.model
+  const existing = info?.enabled && !typed
+  const newBinding = automatic && (choice === 'deepseek' ? typed : !sameOllama)
+  const validModel = /^[a-zA-Z0-9_./:-]{1,80}$/.test(name.trim()) && !/cloud|sk-[a-z0-9_-]{8,}/i.test(name)
   function change() {
     report(false)
     fail('')
     confirm(false)
-    setTyped(!!input.current?.value.trim())
+    const next = !!input.current?.value.trim()
+    // The old key's automatic startup consent does not cover a replacement key.
+    if (typed !== next && automatic) setDraft(next ? false : undefined)
+    setTyped(next)
   }
-  async function save(operation: KeyOperation) {
-    if (pending || !info) return
-    const key = operation === 'delete' ? '' : input.current?.value.trim() || ''
+  async function save(operation: KeyOperation | 'startup' | 'model') {
+    if (pending) return
+    const key = operation === 'delete' || operation === 'startup' ? '' : input.current?.value.trim() || ''
     if (key && !/^sk-[A-Za-z0-9_-]{13,253}$/.test(key)) {
       fail('请填写完整的 DeepSeek API Key，以 sk- 开头且不含空格。')
       return
@@ -59,14 +74,25 @@ export function ModelSettings({ s, send, close, sync }: Props) {
     fail('')
     confirm(false)
     try {
-      const result = await configureDeepSeek(operation, key)
+      const result = operation === 'startup' ? await dispatch('model_startup', auto ? choice : 'off')
+        : operation === 'model' ? await dispatch(choice === 'ollama' && auto ? 'model_auto' : 'model',
+          choice === 'ollama' ? name.trim() : '')
+        : await configureDeepSeek(operation, key)
       sync(result)
-      report(true)
-      if (operation === 'delete' && input.current) {
+      report(operation !== 'startup')
+      const activated = (operation === 'enable' || operation === 'enable_auto') && result.deepseek?.enabled
+      if ((operation === 'delete' || activated) && input.current) {
         input.current.value = ''
         setTyped(false)
       }
-      if (operation === 'enable' && result.deepseek?.enabled) close()
+      if (operation === 'delete') setDraft(undefined)
+      if (operation === 'test' || result.modelSettings?.saveError) return
+      if (operation === 'startup') {
+        if (result.modelSettings?.startup === (auto ? choice : 'off')) setDraft(undefined)
+        else fail('模型状态已变化，请重新选择并保存。')
+      } else if (operation === 'model' && choice === 'ollama' && result.model !== name.trim()) {
+        fail('模型名未被接受，请检查 ollama list 中的名称。')
+      } else if (activated || operation === 'model') close()
     } catch {
       // IPC diagnostics may include invalid input. Never display or log them.
       fail('设置未送达，请检查后台版本和本机加密权限。')
@@ -74,35 +100,77 @@ export function ModelSettings({ s, send, close, sync }: Props) {
       setPending(false)
     }
   }
+  const startupControl = s.modelSettings && (
+    <div className="model-startup">
+      <label>
+        <input type="checkbox" aria-label="随篝火启动自动启用" checked={auto}
+          disabled={pending || testing} onChange={(e) => setDraft(e.target.checked)} />
+        随篝火启动自动启用
+        <span className={changed || newBinding || saveError ? 'unsaved' : ''}>
+          {changed || newBinding || saveError ? '待保存' : auto ? '已保存' : '已关闭'}
+        </span>
+      </label>
+      <p>{auto
+        ? '每次打开篝火时启用 ' + labels[choice] + '，不设置 Windows 开机自启。'
+        : newBinding ? '更换后，原有自动启用设置将关闭。需要继续使用时请重新勾选。'
+        : changed && active === choice
+          ? '保存后，本次仍可使用，下次打开篝火回到本地引导。'
+          : '仅本次启用。完全退出篝火后，下次使用本地引导。'}</p>
+    </div>
+  )
   return (
-    <Dialog title="模型设置" icon={<Settings2 />} close={close}>
+    <Dialog title="模型设置" icon={<Settings2 />} close={close} headerAction={
+      s.usage && <button className="text-button usage-link" aria-haspopup="dialog"
+        onClick={() => showUsage(true)}><ChartNoAxesColumn />模型用量</button>
+    }>
       <div className="model-choice" role="group" aria-label="自由问答模型">
         {(Object.keys(labels) as Choice[]).map((id) =>
           <button key={id} type="button" disabled={pending} aria-pressed={choice === id}
-            onClick={() => { if (choice !== id) { choose(id); confirm(false); fail(''); setTyped(false); report(false) } }}>
+            onClick={() => {
+              if (choice === id) return
+              choose(id)
+              edit(s.model)
+              setDraft(undefined)
+              confirm(false)
+              fail('')
+              setTyped(false)
+              report(false)
+            }}>
             {labels[id]}
           </button>)}
       </div>
+      {saveError && <p className="warning" role="alert">自动启用设置未能保存，重启后可能沿用旧设置。请检查目录权限并重试。</p>}
+      {!s.modelSettings && <p className="warning">请从托盘完全退出旧版，再打开新版使用自动启用和用量统计。</p>}
+      {error && <p className="warning" role="alert">{error}</p>}
       {choice === 'local' ? (
         <>
           <p>地图核对、回城提醒和分步提示都在本机处理。遇到常见问题，篝火会给你一条线索。</p>
+          {active !== 'local' && <p>切回本地将立即停用 {labels[active]} 并关闭自动启用。{info?.saved && '已存密钥仍保留在本机。'}</p>}
           <div className="buttons">
             <button onClick={close}>取消</button>
-            <button className="primary" onClick={() => { send('model', ''); close() }}>
+            <button className="primary" disabled={pending} onClick={() => save('model')}>
               {active === 'local' ? '保持本地引导' : '切回本地引导'}
             </button>
           </div>
         </>
       ) : choice === 'ollama' ? (
         <>
-          <p>填写本地运行的模型名。自由提问会把最近 6 条对话和阵亡次数发到本机 11434 端口。报点和提醒仍由规则处理。</p>
+          <p>填写本地模型名。自由提问会将本模型最近至多 6 条问答消息、游戏名和同区阵亡次数发到本机 11434 端口。报点和提醒留在篝火。</p>
           <input key="ollama" aria-label="本地模型名" maxLength={80}
             placeholder="填写 ollama list 显示的本地模型名"
-            value={name} onChange={(e) => edit(e.target.value)} />
+            value={name} onChange={(e) => {
+              const next = e.target.value
+              if (automatic && sameOllama !== (next.trim() === s.model)) setDraft(sameOllama ? false : undefined)
+              edit(next)
+            }} />
+          {name.trim() && !validModel && <p className="warning">请填写纯本地模型名，只使用英文字母、数字和 _ . / : -</p>}
+          {startupControl}
           <div className="buttons">
             <button onClick={close}>取消</button>
-            <button className="primary" disabled={!name.trim() || /cloud|sk-[a-z0-9_-]{8,}/i.test(name)}
-              onClick={() => { send('model', name.trim()); close() }}>使用模型</button>
+            <button className="primary" disabled={pending || !validModel || (sameOllama && !changed && !saveError)}
+              onClick={() => save(sameOllama ? 'startup' : 'model')}>
+              {sameOllama ? changed || saveError ? '保存设置' : '已启用' : '使用模型'}
+            </button>
           </div>
         </>
       ) : !info ? (
@@ -119,23 +187,26 @@ export function ModelSettings({ s, send, close, sync }: Props) {
               placeholder={info.saved ? '留空使用已存密钥，填入新密钥可替换' : '输入 sk- 开头的密钥'}
               onChange={change} />
           </label>
-          <p className={error ? 'warning' : ''} role="status">
-            {error || (showResult && notices[info.status]) ||
-              '测试只查询模型列表。密钥由当前 Windows 账户加密保存，完全退出后需重新启用。'}
+          <p role="status">
+            {(confirmDelete && '删除后会停用 DeepSeek 并关闭其自动启用，不会撤销平台密钥。') ||
+              (showResult && notices[info.status]) || '测试只查询模型列表。密钥由当前 Windows 账户加密保存。'}
           </p>
+          {startupControl}
           <div className="buttons">
             {info.saved && <button className="forget-key" disabled={pending}
               onClick={() => confirmDelete ? save('delete') : confirm(true)}>
               {confirmDelete ? '确认删除' : '删除密钥'}
             </button>}
             <button disabled={pending || testing || empty} onClick={() => save('test')}>测试连接</button>
-            <button className="primary" disabled={pending || testing || empty || (info.enabled && !typed)}
-              onClick={() => save('enable')}>
-              {typed || !info.saved ? info.saved ? '替换并启用' : '保存并启用' : info.enabled ? '已启用' : '启用'}
+            <button className="primary" disabled={pending || testing || empty || (existing && !changed && !saveError)}
+              onClick={() => save(existing ? 'startup' : auto ? 'enable_auto' : 'enable')}>
+              {existing ? changed || saveError ? '保存设置' : '已启用'
+                : typed || !info.saved ? info.saved ? '替换并启用' : '保存并启用' : '启用'}
             </button>
           </div>
         </section>
       )}
+      {usageOpen && s.usage && <UsageDialog usage={s.usage} close={() => showUsage(false)} />}
     </Dialog>
   )
 }

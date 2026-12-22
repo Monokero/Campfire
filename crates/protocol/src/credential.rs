@@ -14,6 +14,7 @@ pub struct Info {
 pub enum Operation {
     Test,
     Enable,
+    EnableAuto,
     Delete,
 }
 
@@ -54,6 +55,7 @@ impl Change {
         let operation = match operation {
             "test" => Operation::Test,
             "enable" => Operation::Enable,
+            "enable_auto" => Operation::EnableAuto,
             "delete" => Operation::Delete,
             _ => return Err("未知设置。"),
         };
