@@ -39,10 +39,11 @@ export type Line = { at: number; kind: 'coach' | 'user' | 'alert' | 'event' | 'e
 export type PriorityPrefs = { recommended: boolean; optional: boolean; exploration: boolean }
 export type Character = { name: string; class: string; level: number }
 export type Session = {
+  deepseek?: { enabled: boolean; saved: boolean; status: string } | null
   update?: string
   overlay?: {
     enabled: boolean
-    reason: 'off' | 'unavailable' | 'paused' | 'waiting' | 'loading' | 'town' | 'empty' | 'ready' | 'undo' | 'filtered' | 'identity'
+    reason: 'off' | 'unavailable' | 'paused' | 'waiting' | 'loading' | 'town' | 'empty' | 'ready' | 'undo' | 'filtered' | 'identity' | 'unlisted' | 'unrecognized' | 'restricted'
     pending: number
     priorities?: PriorityPrefs
     filtered?: number
@@ -99,6 +100,9 @@ export type Session = {
 }
 export const oldCoreHint = '请从托盘完全退出旧版篝火，再打开新版以启用分类和勾选。'
 export const attach = () => invoke<Session>('attach')
+export type KeyOperation = 'test' | 'enable' | 'delete'
+export const configureDeepSeek = (operation: KeyOperation, key: string) =>
+  invoke<Session>('deepseek', { operation, key })
 export const dispatch = (type: Action, value?: string) =>
   invoke<Session>('dispatch', {
     action:

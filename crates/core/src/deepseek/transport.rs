@@ -1,0 +1,229 @@
+//! Fixed-origin requests through Windows' bundled curl. The child receives the
+//! Authorization header and body through a pipe only, never argv or environment.
+use campfire_protocol::credential;
+use std::{
+    env,
+    io::{Read, Write},
+    process::{Child, Command, Stdio},
+    sync::mpsc::{self, Receiver},
+    thread,
+    time::{Duration, Instant},
+};
+
+type Reply = Result<String, &'static str>;
+const MAX: u64 = 256 * 1024;
+
+pub struct Request {
+    child: Option<Child>,
+    result: Receiver<Reply>,
+    deadline: Instant,
+}
+
+impl Request {
+    pub fn failed(code: &'static str) -> Self {
+        let (tx, result) = mpsc::channel();
+        let _ = tx.send(Err(code));
+        Self {
+            child: None,
+            result,
+            deadline: Instant::now() + Duration::from_secs(1),
+        }
+    }
+    pub fn start(key: String, payload: Option<String>) -> Result<Self, &'static str> {
+        if !credential::valid(&key) {
+            return Err("format");
+        }
+        let (base, protocol) = destination(&key)?;
+        let test = payload.is_none();
+        let endpoint = if test { "/models" } else { "/chat/completions" };
+        let seconds = if test { 10 } else { 30 };
+        let mut cfg = format!("header = \"Authorization: Bearer {key}\"\n");
+        if let Some(data) = payload {
+            // JSON string quoting protects the curl-config boundary, including newlines,
+            // quotes and backslashes. The serialized JSON body always starts with '{'.
+            let escaped = serde_json::to_string(&data).map_err(|_| "failed")?;
+            cfg.push_str("header = \"Content-Type: application/json\"\n");
+            cfg.push_str("data-binary = ");
+            cfg.push_str(&escaped);
+            cfg.push('\n');
+        }
+        #[cfg(windows)]
+        let mut command = {
+            use std::os::windows::process::CommandExt;
+            let sys = env::var_os("SystemRoot").ok_or("offline")?;
+            let mut cmd = Command::new(std::path::Path::new(&sys).join("System32/curl.exe"));
+            cmd.creation_flags(0x08000000);
+            cmd
+        };
+        #[cfg(not(windows))]
+        let mut command = Command::new("curl");
+        let mut child = command
+            .args([
+                "-q",
+                "--silent",
+                "--noproxy",
+                "*",
+                "--proto",
+                protocol,
+                "--no-location",
+                "--max-redirs",
+                "0",
+                "--connect-timeout",
+                "5",
+                "--max-time",
+                &seconds.to_string(),
+                "--max-filesize",
+                &MAX.to_string(),
+                "--write-out",
+                "\n%{http_code}",
+                "--config",
+                "-",
+                "--url",
+                &format!("{base}{endpoint}"),
+            ])
+            .env_remove("SSLKEYLOGFILE")
+            .env_remove("QLOGDIR")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "offline")?;
+        let mut input = child.stdin.take().expect("piped input");
+        let output = child.stdout.take().expect("piped output");
+        let (tx, result) = mpsc::channel();
+        let request = Self {
+            child: Some(child),
+            result,
+            deadline: Instant::now() + Duration::from_secs(seconds + 1),
+        };
+        thread::Builder::new()
+            .name("campfire-deepseek".into())
+            .spawn(move || {
+                let sent = input.write_all(cfg.as_bytes()).is_ok();
+                drop(input);
+                drop(cfg);
+                let mut bytes = Vec::new();
+                let reply = if sent
+                    && output.take(MAX + 1).read_to_end(&mut bytes).is_ok()
+                    && bytes.len() <= MAX as usize
+                {
+                    parse(&bytes, &key, test)
+                } else {
+                    Err("offline")
+                };
+                let _ = tx.send(reply);
+            })
+            .map_err(|_| "offline")?;
+        Ok(request)
+    }
+    pub fn poll(&mut self) -> Option<Reply> {
+        if Instant::now() >= self.deadline {
+            return Some(Err("timeout"));
+        }
+        if let Some(child) = self.child.as_mut() {
+            match child.try_wait() {
+                Ok(None) => return None,
+                Ok(Some(status)) if status.success() => self.child = None,
+                Ok(Some(status)) if status.code() == Some(28) => return Some(Err("timeout")),
+                _ => return Some(Err("offline")),
+            }
+        }
+        match self.result.try_recv() {
+            Ok(reply) => Some(reply),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("failed")),
+            Err(mpsc::TryRecvError::Empty) => None,
+        }
+    }
+}
+
+impl Drop for Request {
+    fn drop(&mut self) {
+        // Covers key change, mode switch, scene change, timeout and daemon shutdown.
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn destination(key: &str) -> Result<(String, &'static str), &'static str> {
+    // The only test route needs an explicit isolated session, a numeric loopback
+    // port and a synthetic key. A real key cannot be redirected by configuration.
+    let test_key = key.starts_with("sk-test-");
+    match env::var_os("CAMPFIRE_DEEPSEEK_TEST_PORT") {
+        None if !test_key => Ok(("https://api.deepseek.com".into(), "=https")),
+        Some(port)
+            if test_key
+                && env::var_os("CAMPFIRE_DATA_DIR")
+                    .is_some_and(|p| std::path::Path::new(&p).is_absolute()) =>
+        {
+            let port = port
+                .to_str()
+                .and_then(|p| p.parse::<u16>().ok())
+                .filter(|p| *p != 0)
+                .ok_or("blocked")?;
+            Ok((format!("http://127.0.0.1:{port}"), "=http"))
+        }
+        _ => Err("blocked"),
+    }
+}
+
+fn parse(bytes: &[u8], key: &str, test: bool) -> Reply {
+    let mut parts = bytes.rsplitn(2, |&b| b == b'\n');
+    let code = parts.next().ok_or("failed")?;
+    let body = parts.next().ok_or("failed")?;
+    match code {
+        b"200" => {}
+        b"401" | b"403" => return Err("invalid"),
+        b"402" => return Err("balance"),
+        b"429" => return Err("rate_limit"),
+        b"000" => return Err("offline"),
+        [b'3', _, _] => return Err("blocked"),
+        _ => return Err("failed"),
+    }
+    let reply: serde_json::Value = serde_json::from_slice(body).map_err(|_| "failed")?;
+    if test {
+        return reply["data"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|m| m["id"] == super::MODEL))
+            .then(String::new)
+            .ok_or("failed");
+    }
+    let text = reply["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or("")
+        .trim();
+    if text.is_empty() || text.contains(key) || credential::looks_like_key(text) {
+        return Err("failed");
+    }
+    Ok(text.chars().take(1000).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_expected_success_body_can_be_displayed() {
+        let key = "sk-test-only-for-unit-tests";
+        let bad = format!("{{\"choices\":[{{\"message\":{{\"content\":\"{key}\"}}}}]}}\n200");
+        assert_eq!(parse(bad.as_bytes(), key, false), Err("failed"));
+        assert_eq!(
+            parse(b"secret reflected by server\n401", key, false),
+            Err("invalid")
+        );
+        assert_eq!(parse(b"secret\n302", key, true), Err("blocked"));
+        assert_eq!(parse(b"invalid\n200", key, true), Err("failed"));
+        assert_eq!(
+            parse(b"{\"data\":[{\"id\":\"deepseek-flash\"}]}\n200", key, true),
+            Ok(String::new())
+        );
+        assert_eq!(
+            parse(
+                b"{\"choices\":[{\"message\":{\"content\":\"OK\"}}]}\n200",
+                key,
+                false
+            ),
+            Ok("OK".into())
+        );
+    }
+}

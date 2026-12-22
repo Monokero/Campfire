@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod deepseek;
 mod engine;
 mod journal;
 mod model;
@@ -59,6 +60,7 @@ fn serve(inherit: bool) -> io::Result<()> {
     lock.try_lock()
         .map_err(|_| io::Error::other("Campfire is already running"))?;
     engine.journal.attach_profiles(&dir);
+    engine.cloud.attach(&dir);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;
     let mut bytes = [0u8; 32];
@@ -202,6 +204,20 @@ fn main() -> io::Result<()> {
             return poe2::log::audit(std::path::Path::new(&args.next().unwrap_or_default()));
         }
         Some("--status") => Action::State,
+        Some("--deepseek") => {
+            let operation = args.next().unwrap_or_default();
+            if args.next().is_some() {
+                return Err(io::Error::other("DeepSeek credentials use stdin only"));
+            }
+            let mut key = String::new();
+            if operation != "delete" {
+                io::stdin().lock().take(300).read_line(&mut key)?;
+            }
+            Action::Deepseek(
+                campfire_protocol::credential::Change::new(&operation, &key)
+                    .map_err(io::Error::other)?,
+            )
+        }
         Some("--stop") => Action::Stop,
         Some("--send") => serde_json::from_str(&args.next().unwrap_or_default())?,
         _ => {

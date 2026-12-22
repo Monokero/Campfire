@@ -1,16 +1,16 @@
 # 篝火 · 国服第一章与第二章地图手册
 
-适用《流放之路：降临》1.0 系列。核对日期为 2026-12-21。按国服简中地图名合并同名实例，含城镇、条件地图和赛季战场。
+适用《流放之路：降临》1.0 系列。最近一次资料核对日期为 2026-12-22。按国服简中地图名合并同名实例，含城镇、条件地图和赛季战场。
 
 在「置顶清单」的「浮窗显示类别」中选择要看的内容。默认显示**必拿**和**推荐**。必拿指常规永久奖励，始终纳入浮窗。推荐包括功能解锁、前置、首次升华和容易错过的宝石等。**可选**适合顺路拿取，**探索**包括隐藏机关、赛季战场和待核实的事件。后三类可单独开关，完整地图清单不受影响。
 
 | 章节 | 地图 | 有勾选项的地图 | 总项数 | 必拿 | 推荐 | 可选 | 探索 | 默认项数 | 宝石项数 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [第一章](https://poe2db.tw/cn/Act_1) | 23 | 20 | 35 | 5 | 13 | 9 | 8 | 18 | 19 |
-| [第二章](https://poe2db.tw/cn/Act_2) | 27 | 20 | 29 | 4 | 10 | 8 | 7 | 14 | 8 |
-| 合计 | 50 | 40 | 64 | 9 | 23 | 17 | 15 | 32 | 27 |
+| [第二章](https://poe2db.tw/cn/Act_2) | 27 | 21 | 30 | 4 | 11 | 8 | 7 | 15 | 9 |
+| 合计 | 50 | 41 | 65 | 9 | 24 | 17 | 15 | 33 | 28 |
 
-宝石是按类型另做的统计，已包含在四个优先级中。24 张地图有默认目标。只记录进图、未勾选或未列出某项，都不能证明奖励漏领或不存在。以下是首轮推进的核对线索，不能据此推断重置地图后会再次掉落。
+宝石是按类型另做的统计，已包含在四个优先级中。25 张地图有默认目标。只记录进图、未勾选或未列出某项，都不能证明奖励漏领或不存在。以下是首轮推进的核对线索，不能据此推断重置地图后会再次掉落。
 
 ## 永久奖励速查
 
@@ -104,7 +104,7 @@
 | [莫丹采石场](https://poe2db.tw/cn/Mawdun_Quarry) | 剧情 | 【可选】战争储备 · 巧匠石 | 过桥时留意法里顿战争储备。采石场和矿场是两层，继续下矿找里苏。 |
 | [莫丹矿场](https://poe2db.tw/cn/Mawdun_Mine) | 剧情 | 【推荐】救出里苏并回商队确认<br>【可选】军火库 · 6级技能宝石 | 击败鲁贾后先看战场掉落，再开笼救出里苏，回商队确认她是否出现。 |
 | [叛徒小径](https://poe2db.tw/cn/Traitors_Passage) | 剧情 | 【推荐】拾取贝尔巴拉硬币<br>【推荐】洪钟之箱 · 6级技能宝石 | 想升华就先找封印和贝尔巴拉，岔路上的洪钟之箱还有一颗技能宝石。 |
-| [哈拉尼之门](https://poe2db.tw/cn/The_Halani_Gates) | 剧情 | 仅提示 | 保护艾萨拉开门。首次碰到沙暴回商队找扎卡，核对7级技能宝石。三件材料集齐后在车头吹响号角。 |
+| [哈拉尼之门](https://poe2db.tw/cn/The_Halani_Gates) | 剧情 | 【推荐】沙暴后找扎卡核对7级技能宝石 | 从叛徒小径进入战斗区，保护艾萨拉开门。打退亚曼拉后走到沙暴处，按提示回商队找扎卡。集齐三件材料后再去车头吹响号角。 |
 | [丝克玛试炼](https://poe2db.tw/cn/Trial_of_the_Sekhemas) | 试炼 | 【推荐】在祭坛完成首次升华 | 首次击败惊响囚笼时别漏捡未切割的精魂宝石。通过第一层后还要与升华祭坛互动。 |
 | [克斯](https://poe2db.tw/cn/Keth) | 剧情 | 【必拿】使用女王的专精之书<br>【推荐】拾取卡芭菈部族遗物<br>【可选】荒废的殿堂 · 项链 | 女王的书和部族遗物分开核对。遗物靠杀怪随机掉落，去失落之城前还可以找荒废的殿堂。 |
 | [失落之城](https://poe2db.tw/cn/The_Lost_City) | 剧情 | 【推荐】鎏金密室 · 精魂宝石<br>【可选】拱廊 · 甲虫珠宝 | 拱廊的甲虫给珠宝，鎏金密室的棺箱藏有精魂宝石。水之精华在下一层。 |
@@ -136,6 +136,7 @@
 | [莫丹矿场](https://poe2db.tw/cn/Mawdun_Mine) | 可选 · 宝石 | **地下军火库**<br>6级未切割的技能宝石 | 在地下军火库击败鲁贾后，留意战场里的6级未切割的技能宝石。 | [区域](https://poe2db.tw/cn/Mawdun_Mine) · [Wiki](https://www.poe2wiki.net/wiki/Mawdun_Mine) · [Mobalytics](https://mobalytics.gg/poe-2/guides/campaign-loot-normal) |
 | [叛徒小径](https://poe2db.tw/cn/Traitors_Passage) | 推荐 · 前置 | **大权在握**<br>贝尔巴拉硬币 | 击败叛徒贝尔巴拉并拾取硬币。按任务指引回商队，在荒漠地图上找丝克玛试炼。 | [数据](https://poe2db.tw/cn/Ascent_to_Power) · [Wiki](https://www.poe2wiki.net/wiki/Traitor%27s_Passage) · [Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough) · [Guides of Exile](https://guidesofexile.com/poe2/kampagne) |
 | [叛徒小径](https://poe2db.tw/cn/Traitors_Passage) | 推荐 · 宝石 | **洪钟之箱**<br>6级未切割的技能宝石 | 留意地上散有金币的岔路，打开洪钟之箱，检查6级未切割的技能宝石。它和贝尔巴拉硬币是两个目标。 | [区域](https://poe2db.tw/cn/Traitors_Passage) · [Wiki](https://www.poe2wiki.net/wiki/Traitor%27s_Passage) · [Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough) · [Mobalytics](https://mobalytics.gg/poe-2/guides/campaign-loot-normal) |
+| [哈拉尼之门](https://poe2db.tw/cn/The_Halani_Gates) | 推荐 · 宝石 | **扎卡的7级技能宝石**<br>7级未切割的技能宝石 | 在哈拉尼之门打退亚曼拉，走到沙暴处。看到「返回商队」后，回阿杜拉的商队找扎卡，核对7级未切割的技能宝石。领到后再勾选，不用等号角做完。 | [数据](https://poe2db.tw/cn/The_Trail_of_Corruption) · [Wiki](https://www.poe2wiki.net/wiki/The_Halani_Gates) · [Mobalytics 第二章路线](https://mobalytics.gg/poe-2/profile/guythatdies/guides/how-to-complete-act-2) |
 | [丝克玛试炼](https://poe2db.tw/cn/Trial_of_the_Sekhemas) | 推荐 · 升华 | **首次升华**<br>首次可获 2 点升华点数 | 用硬币开始试炼，通过第一层并与升华祭坛互动，完成首次升华。若已通过别的路线取得首轮点数，不能重复领。 | [数据](https://poe2db.tw/cn/Ascendancy_Points) · [Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough) · [Guides of Exile](https://guidesofexile.com/poe2/kampagne) |
 | [克斯](https://poe2db.tw/cn/Keth) | 推荐 · 前置 | **卡芭菈部族遗物**<br>远古誓言 · 部件之一 | 优先在克斯清怪找卡芭菈部族遗物。和遗迹深坑的烈日部族遗物配对，放入巨人之谷的盟誓之台。 | [数据](https://poe2db.tw/cn/Quest) · [Wiki](https://www.poe2wiki.net/wiki/Keth) · [Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough) · [远古誓言](https://poe2db.tw/cn/Ancient_Vows) |
 | [克斯](https://poe2db.tw/cn/Keth) | 可选 · 装备 | **荒废的殿堂**<br>魔法项链 | 检查荒废的殿堂里神龛旁的宝箱，看看魔法项链是否适合自己。 | [区域](https://poe2db.tw/cn/Keth) · [Wiki](https://www.poe2wiki.net/wiki/Keth) · [Mobalytics](https://mobalytics.gg/poe-2/guides/campaign-loot-normal) |
@@ -170,7 +171,8 @@
 
 ### 第二章
 
-- **瓦斯提里外沿**兼具战斗与营地功能。[勇者可得前](https://poe2db.tw/cn/Earning_Passage)列5级技能宝石，与[Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough)一致，[Mobalytics](https://mobalytics.gg/poe-2/guides/campaign-loot-normal)所列6级未采用。**哈拉尼之门**有多个同名实例，[腐化的痕迹](https://poe2db.tw/cn/The_Trail_of_Corruption)列7级技能宝石。两地只给路线提示，避免回访时误报。
+- **瓦斯提里外沿**兼具战斗与营地功能。[勇者可得前](https://poe2db.tw/cn/Earning_Passage)列5级技能宝石，与[Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough)一致，[Mobalytics](https://mobalytics.gg/poe-2/guides/campaign-loot-normal)所列6级未采用。此处只给路线提示，避免回访时误报。
+- **哈拉尼之门**的7级技能宝石按[腐化的痕迹](https://poe2db.tw/cn/The_Trail_of_Corruption)第二章第 22–23 步、[第二章](https://poe2db.tw/cn/Act_2)和[Mobalytics 第二章路线](https://mobalytics.gg/poe-2/profile/guythatdies/guides/how-to-complete-act-2)（2026-12-10 更新）核对。沙暴挡路后回商队找扎卡领取。后续制作号角的三份材料另有奖励。浮窗只在从叛徒小径可达的[战斗区](https://www.poe2wiki.net/wiki/The_Halani_Gates)（`G2_3`）列出这一项，其他同名区域和商队不显示。区域编号不能证明是首次进入或已触发沙暴。领到后在「全部 50 图」搜索「7级技能宝石」即可勾选，同一档案只记一次。
 - **丝克玛试炼**首次击败惊响囚笼会掉未切割的精魂宝石，见[1.0 配套说明](https://poe2db.tw/cn/Version_1.0.0)和[Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough)。入场和通过不同层都可能识别为试炼，保留原有升华项，首杀只写入提示。**德莎尔**也有多个实例，[Wiki](https://www.poe2wiki.net/wiki/Deshar)和[Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough)记载警戒的双子对应巨灵币、被遗忘的躯壳对应巧匠石。两项仅作提示。
 - **失落之城**鎏金密室的精魂宝石有6级和7级记载。**掩埋的殿堂**石箱、**长毛象荒原**白岩雕像和三条材料任务所给的辅助宝石也有等级分歧。仅标类别，物品等级不能直接当作宝石等级。**怀念之阶**的瓮在[Wiki](https://www.poe2wiki.net/wiki/Path_of_Mourning)和[Mobalytics](https://mobalytics.gg/poe-2/guides/campaign-loot-normal)记为技能宝石，[Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough)记为辅助宝石，只列探索。
 - **远古誓言**采用[当前任务选项](https://poe2db.tw/cn/Quest)的咒符栏和充能或持续时间加成。克斯的部族遗物随机掉落，[Exiles Base](https://exilesbase.com/blog/poe2-act-2-walkthrough)另列失落之城和掩埋的殿堂。三个地点不重复计数。**无畏战车之痕**只核到[与商队相连的区域页](https://poe2db.tw/cn/The_Dreadnoughts_Wake)，未当作必经战斗。

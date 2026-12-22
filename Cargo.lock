@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "campfire"
-version = "0.5.0-preview.4"
+version = "0.5.0-preview.5"
 dependencies = [
  "campfire-protocol",
  "semver",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "campfire-core"
-version = "0.5.0-preview.4"
+version = "0.5.0-preview.5"
 dependencies = [
  "campfire-protocol",
  "getrandom 0.3.4",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "campfire-protocol"
-version = "0.5.0-preview.4"
+version = "0.5.0-preview.5"
 dependencies = [
  "serde",
  "serde_json",

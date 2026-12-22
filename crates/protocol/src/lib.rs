@@ -1,4 +1,5 @@
 //! Local IPC. Only the desktop shell reads the endpoint file. No browser HTTP API.
+pub mod credential;
 #[cfg(windows)]
 pub mod desktop;
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,7 @@ pub enum Action {
     AutoSwitch(bool),
     AutoCheck(bool),
     Model(String),
+    Deepseek(credential::Change),
     Reset,
     Stop,
     Say(String),
@@ -200,6 +202,8 @@ pub struct Snapshot {
     pub muted: bool,
     pub voice: bool,
     pub model: String,
+    #[serde(default)]
+    pub deepseek: Option<credential::Info>,
     pub thinking: bool,
     pub waiting: Option<u64>,
     pub reason: String,

@@ -28,6 +28,8 @@ struct Item {
     key: String,
     check: String,
     priority: Priority,
+    #[serde(rename = "overlayIds")]
+    overlay_ids: Option<Vec<String>>,
     #[serde(default)]
     linked: Vec<String>,
     title: String,
@@ -162,6 +164,14 @@ impl Journal {
         self.area.clear();
         self.invalidate_checklist();
     }
+    /// Only a known atlas name may enter a cloud prompt. Never use log text.
+    pub fn verified_area(&self) -> Option<&str> {
+        self.atlas
+            .maps
+            .iter()
+            .find(|a| a.name == self.area)
+            .map(|a| a.name.as_str())
+    }
     pub fn reset(&mut self) {
         self.clear_route();
         self.visited.clear();
@@ -202,7 +212,7 @@ impl Journal {
         if safe {
             return;
         }
-        self.checklist.enter(&zone.rewards);
+        self.checklist.enter(id, &zone.rewards);
         self.ambiguous = false;
         self.focus.clear();
         self.visits

@@ -13,6 +13,7 @@ const sources = {
   W: (area) => wiki(area.slug === 'Traitors_Passage' ? 'Traitor%27s_Passage' : area.slug),
   WS: () => wiki('Gembloom_Skull'),
   M: () => link('Mobalytics', 'https://mobalytics.gg/poe-2/guides/campaign-loot-normal'),
+  M2: () => link('Mobalytics 第二章路线', 'https://mobalytics.gg/poe-2/profile/guythatdies/guides/how-to-complete-act-2'),
   C: () => link('中文路线', 'https://www.gamersky.com/handbook/202512/2059960.shtml'),
   G: () => link('Guides of Exile', 'https://guidesofexile.com/poe2/kampagne'),
   Q: () => db('任务奖励', 'Quest'),
@@ -64,6 +65,7 @@ const checks = {
   bunker: 'W M',
   coin: 'W E G',
   'bell-chest': 'W E M',
+  'halani-zarka': 'W M2',
   ascend: 'E G',
   queen: 'W E M',
   kabala: 'W E A',
@@ -103,6 +105,12 @@ for (const area of maps) {
     last = tier
     assert.equal(item.priority === '必拿', item.type === '永久', item.key)
     assert(item.check && [...item.check].length <= 14, '浮窗标签过长或缺失 ' + item.key)
+    if (item.overlayIds !== undefined) {
+      const ids = item.overlayIds
+      assert(Array.isArray(ids) && ids.length > 0, '浮窗区域编号列表不能为空 ' + item.key)
+      assert.equal(new Set(ids).size, ids.length, '重复的浮窗区域编号 ' + item.key)
+      assert(ids.every((id) => area.ids.includes(id)), '浮窗区域编号与地图不符 ' + item.key)
+    }
     assert(item.source && checks[item.key], '缺少来源 ' + item.key)
     for (const ref of checks[item.key].split(' ')) assert(sources[ref], '来源索引错误 ' + ref)
   }
@@ -138,7 +146,7 @@ function summary(label, areas) {
 const lines = [
   '# 篝火 · 国服第一章与第二章地图手册',
   '',
-  '适用《流放之路：降临》' + version + ' 系列。核对日期为 ' + verified + '。按国服简中地图名合并同名实例，含城镇、条件地图和赛季战场。',
+  '适用《流放之路：降临》' + version + ' 系列。最近一次资料核对日期为 ' + verified + '。按国服简中地图名合并同名实例，含城镇、条件地图和赛季战场。',
   '',
   '在「置顶清单」的「浮窗显示类别」中选择要看的内容。默认显示**必拿**和**推荐**。必拿指常规永久奖励，始终纳入浮窗。推荐包括功能解锁、前置、首次升华和容易错过的宝石等。**可选**适合顺路拿取，**探索**包括隐藏机关、赛季战场和待核实的事件。后三类可单独开关，完整地图清单不受影响。',
   '',
@@ -219,8 +227,11 @@ lines.push(
   '### 第二章',
   '',
   '- **瓦斯提里外沿**兼具战斗与营地功能。' + db('勇者可得前', 'Earning_Passage') + '列5级技能宝石，与' + route(2) +
-    '一致，' + sources.M() + '所列6级未采用。**哈拉尼之门**有多个同名实例，' + db('腐化的痕迹', 'The_Trail_of_Corruption') +
-    '列7级技能宝石。两地只给路线提示，避免回访时误报。',
+    '一致，' + sources.M() + '所列6级未采用。此处只给路线提示，避免回访时误报。',
+  '- **哈拉尼之门**的7级技能宝石按' + db('腐化的痕迹', 'The_Trail_of_Corruption') + '第二章第 22–23 步、' + chapter(2) +
+    '和' + sources.M2() + '（2026-12-10 更新）核对。沙暴挡路后回商队找扎卡领取。后续制作号角的三份材料另有奖励。' +
+    '浮窗只在从叛徒小径可达的[战斗区](https://www.poe2wiki.net/wiki/The_Halani_Gates)（`G2_3`）列出这一项，其他同名区域和商队不显示。' +
+    '区域编号不能证明是首次进入或已触发沙暴。领到后在「全部 50 图」搜索「7级技能宝石」即可勾选，同一档案只记一次。',
   '- **丝克玛试炼**首次击败惊响囚笼会掉未切割的精魂宝石，见[1.0 配套说明](https://poe2db.tw/cn/Version_1.0.0)和' + route(2) +
     '。入场和通过不同层都可能识别为试炼，保留原有升华项，首杀只写入提示。**德莎尔**也有多个实例，' + wiki('Deshar') + '和' + route(2) +
     '记载警戒的双子对应巨灵币、被遗忘的躯壳对应巧匠石。两项仅作提示。',

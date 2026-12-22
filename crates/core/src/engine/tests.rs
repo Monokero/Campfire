@@ -5,6 +5,17 @@ fn game() -> Engine<Poe2> {
     Engine::new(Poe2)
 }
 #[test]
+fn misplaced_keys_stay_out_of_history_model_and_notes() {
+    let mut e = game();
+    for action in [Say, Model, Note] {
+        let key = "sk-test-sensitive-credential";
+        let snapshot = e.update(action(format!("误贴 {key}")), 1);
+        assert!(!serde_json::to_string(&snapshot).unwrap().contains(key));
+        assert!(!snapshot.thinking);
+        assert!(snapshot.history.last().unwrap().text.contains("拦截"));
+    }
+}
+#[test]
 fn wait_for_the_entire_eighth_second() {
     let mut e = game();
     e.update_ms(Pending, 123);

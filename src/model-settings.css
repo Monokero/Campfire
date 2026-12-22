@@ -1,0 +1,34 @@
+.model-choice {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.model-choice button {
+  padding-inline: 6px;
+  font-size: 13px;
+}
+.cloud-settings {
+  display: grid;
+  gap: 16px;
+}
+.cloud-settings strong { font-size: 14px; }
+.cloud-settings label { font-size: 13px; color: var(--muted); }
+.cloud-settings input { margin-top: 7px; }
+.cloud-settings .forget-key {
+  margin-right: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--warm);
+  padding-inline: 5px;
+}
+.cloud-settings .buttons { flex-wrap: wrap; }
+button.cloud-indicator {
+  display: inline-flex;
+  color: var(--warm);
+  font-size: 12px;
+  padding: 2px 8px;
+  min-height: 24px;
+  background: var(--glow);
+  border-color: #825d40;
+}
+.cloud-indicator svg { width: 14px; height: 14px; }

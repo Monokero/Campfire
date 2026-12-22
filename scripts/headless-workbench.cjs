@@ -9,7 +9,7 @@ const assert = require('node:assert/strict')
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms))
 
-function createSession(bin = 'portable') {
+function createSession(bin = 'portable', mockPort) {
   fs.mkdirSync('.tools', { recursive: true })
   const dir = fs.mkdtempSync(path.resolve('.tools/workbench-qa-'))
   const log = path.join(dir, 'preview.log')
@@ -26,6 +26,7 @@ function createSession(bin = 'portable') {
       CAMPFIRE_POE2_LOG: log,
       CAMPFIRE_OVERLAY_PREVIEW: 'hidden',
       CAMPFIRE_UPDATES: 'off',
+      ...(mockPort ? { CAMPFIRE_DEEPSEEK_TEST_PORT: String(mockPort) } : {}),
       TEMP: dir,
       TMP: dir,
     },
@@ -33,6 +34,12 @@ function createSession(bin = 'portable') {
   const call = (...args) => JSON.parse(execFileSync(core, args, { ...options, timeout: 5000 }))
   const status = () => call('--status')
   const dispatch = (action) => call('--send', JSON.stringify(action))
+  function deepseek(operation, key = '') {
+    assert(mockPort && (!key || key.startsWith('sk-test-')))
+    return JSON.parse(execFileSync(core, ['--deepseek', operation], {
+      ...options, input: key, timeout: 5000,
+    }))
+  }
   const write = (text) => {
     const kind = text.startsWith('Generating') ? 'DEBUG' : 'INFO'
     fs.appendFileSync(
@@ -71,6 +78,7 @@ function createSession(bin = 'portable') {
     await page.exposeFunction('bridge', (cmd, args) => {
       if (stopped) return stopped
       if (cmd === 'attach') return status()
+      if (cmd === 'deepseek') return deepseek(args.operation, args.key)
       assert.equal(cmd, 'dispatch')
       const result = dispatch(args.action)
       if (args.action.type === 'stop') stopped = result
@@ -104,7 +112,7 @@ function createSession(bin = 'portable') {
       }
     }
   }
-  return { start, open, close, area, write, status, dispatch, errors, dir }
+  return { start, open, close, area, write, status, dispatch, deepseek, errors, dir }
 }
 
 async function reveal(page, section) {

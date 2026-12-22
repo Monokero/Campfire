@@ -107,6 +107,7 @@ pub struct Engine<A> {
     pub voice: bool,
     pub speech: Option<String>,
     model: String,
+    pub cloud: crate::deepseek::Cloud,
     pub pending: Option<std::sync::mpsc::Receiver<String>>,
 }
 fn record(list: &mut Vec<Entry>, at: u64, kind: &str, text: &str) {
@@ -156,8 +157,11 @@ impl<A: Adapter> Engine<A> {
         if matches!(self.location, Place::Town(_)) && self.automatic_place {
             return ("town", 0, 0);
         }
-        if !self.live_field() || !self.journal.current_area_is(&log.area) {
+        if !self.live_field() {
             return ("waiting", 0, 0);
+        }
+        if let Some(why) = self.journal.unavailable_reason(&log.area) {
+            return (why, 0, 0);
         }
         let filtered = self.journal.filtered_pending();
         let Some(map) = self.checklist(now) else {
@@ -214,6 +218,7 @@ impl<A: Adapter> Engine<A> {
             voice: false,
             speech: None,
             model: String::new(),
+            cloud: crate::deepseek::Cloud::default(),
             pending: None,
         };
         eng.welcome();
@@ -293,6 +298,7 @@ impl<A: Adapter> Engine<A> {
     fn clear_player(&mut self) {
         self.journal.reset();
         self.pending = None;
+        self.cloud.cancel_chat();
         self.speech = None;
         self.note.clear();
         self.location = Place::Unknown;
@@ -313,11 +319,11 @@ impl<A: Adapter> Engine<A> {
         self.welcome();
     }
 
-    /// A live field entered *after* an identity boundary never had any
-    /// clickable rows. On confirmation, build new rows from the target
-    /// profile, without copying old tokens, deadlines or town triggers.
-    fn confirmed(&mut self, was_locked: bool, t: u64) {
-        let field = if was_locked && self.live_field() {
+    /// Rebuild only a verified live field, on explicit confirmation of the
+    /// current slot or fresh identification after a login boundary. Never
+    /// copy old click tokens, deadlines, manual reports or town triggers.
+    fn confirmed(&mut self, retain_field: bool, t: u64) {
+        let field = if retain_field && self.live_field() {
             self.last_field.take().map(|id| {
                 (
                     id,
@@ -349,6 +355,7 @@ impl<A: Adapter> Engine<A> {
         let changed = !self.sensing.status.is_empty();
         let reset = changed && !self.journal.name().is_empty();
         if changed {
+            self.cloud.cancel_chat();
             self.journal.session_boundary();
             if reset {
                 self.clear_player();
@@ -412,7 +419,7 @@ impl<A: Adapter> Engine<A> {
         let interrupt = movement && (live || self.automatic_place);
         if interrupt {
             self.speech = None;
-            if self.pending.take().is_some() {
+            if self.pending.take().is_some() | self.cloud.cancel_chat() {
                 self.mark(t, "区域已变，忽略上次模型回答");
             }
             self.location = Place::Unknown;
@@ -528,6 +535,7 @@ impl<A: Adapter> Engine<A> {
                 }
                 self.speech = None;
                 self.pending = None;
+                self.cloud.cancel_chat();
                 if self.in_field && self.last_field.is_some() {
                     self.location = Place::Field;
                     self.death(t, "日志 · 记录一次阵亡")
@@ -698,6 +706,9 @@ impl<A: Adapter> Engine<A> {
         matches!(self.location, Place::Town(_)) && self.decision(now - self.since).2 == Some(0)
     }
     pub fn tick_ms(&mut self, now: u64) {
+        if let Some(reply) = self.cloud.poll() {
+            record(&mut self.history, now - self.since, "coach", &reply);
+        }
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok(reply) => {
@@ -788,10 +799,26 @@ impl<A: Adapter> Engine<A> {
         let mut t = now - self.since;
         if !matches!(action, State | Voice(_)) {
             self.speech = None;
-            if self.pending.take().is_some() {
+            if self.pending.take().is_some() | self.cloud.cancel_chat() {
                 self.mark(t, "场景或请求已变，忽略上次模型回答");
             }
         }
+        // Do not echo a credential pasted into a general-purpose input or
+        // include it in a later local/remote model prompt.
+        let action = match action {
+            Say(ref raw) | Model(ref raw) | Note(ref raw)
+                if campfire_protocol::credential::looks_like_key(raw) =>
+            {
+                record(
+                    &mut self.history,
+                    t,
+                    "evidence",
+                    "已拦截疑似密钥。请只在模型设置的密钥框里填写。",
+                );
+                State
+            }
+            other => other,
+        };
         let mut typed = false;
         let action = if let Say(raw) = action {
             typed = true;
@@ -834,6 +861,22 @@ impl<A: Adapter> Engine<A> {
                 self.topic = Topic::Reward;
                 self.level = progress;
                 record(&mut self.history, t, "evidence", &reply);
+                State
+            } else if self.cloud.enabled {
+                if let Some(topic) = self.game.topic(&input) {
+                    self.topic = topic;
+                }
+                self.level = 1;
+                let area = self
+                    .live_field()
+                    .then(|| self.journal.verified_area())
+                    .flatten();
+                let deaths = self
+                    .deaths
+                    .iter()
+                    .filter(|&&d| t.saturating_sub(d) < DEATH_WINDOW)
+                    .count();
+                self.cloud.ask(&input, self.game.name(), area, deaths);
                 State
             } else if !self.model.is_empty() {
                 if let Some(topic) = self.game.topic(&input) {
@@ -900,9 +943,10 @@ impl<A: Adapter> Engine<A> {
                 }
             }
             BindProfile(input) => {
-                let was_locked = self.journal.locked();
                 if let Some(message) = self.journal.bind(&input) {
-                    self.confirmed(was_locked && !self.journal.name().is_empty(), t);
+                    // bind() is revision-checked and never selects another
+                    // slot. Unlinking still discards the entire old visit.
+                    self.confirmed(!self.journal.name().is_empty(), t);
                     self.mark(t, message);
                 }
             }
@@ -936,7 +980,14 @@ impl<A: Adapter> Engine<A> {
                     self.speech = None;
                 }
             }
+            Deepseek(change) => {
+                self.cloud.configure(change);
+                if self.cloud.enabled {
+                    self.model.clear();
+                }
+            }
             Model(name) => {
+                self.cloud.disable();
                 self.model = if name.len() > 80 || name.to_lowercase().contains("cloud") {
                     String::new()
                 } else {
@@ -1083,7 +1134,8 @@ impl<A: Adapter> Engine<A> {
             deaths: self.deaths.len(),
             muted: self.muted,
             model: self.model.clone(),
-            thinking: self.pending.is_some(),
+            deepseek: Some(self.cloud.info()),
+            thinking: self.pending.is_some() || self.cloud.thinking(),
             voice: self.voice,
             quiet_left: self.quiet_until.saturating_sub(t).div_ceil(SECOND),
             note: self.note.clone(),

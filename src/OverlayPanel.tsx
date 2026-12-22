@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Check, ListChecks, LockKeyhole, Map, Pin, Play, Square } from 'lucide-react'
 import { Dialog } from './Controls'
-import { oldCoreHint, type Session } from './api'
+import { oldCoreHint, type Action, type Session } from './api'
+import { ProfilePicker } from './ProfilePicker'
 
 type Overlay = NonNullable<Session['overlay']>
 const choices = [
@@ -19,15 +20,21 @@ function describe(overlay: Overlay, log: Session['sensing']) {
     case 'filtered':
       return `还有 ${overlay.filtered} 项待办未选入浮窗。可在上方调整分类。`
     case 'town':
-      return '城镇里自动隐藏。进入有待办的地图后显示。'
+      return '城镇里自动隐藏。进入有待办的地图，回到游戏窗口就会显示。'
     case 'empty':
-      return '这张地图没有待办，浮窗已隐藏。'
+      return '本图目标已完成或跳过。需要重查时，在全部地图里改回「待核对」。'
+    case 'unlisted':
+      return '这张地图没有待办。手册暂时只收录了路线提示，可在全部地图里查看。'
+    case 'restricted':
+      return '本图的目标只适用于其他剧情阶段，当前区域不显示。可在全部地图里查看条件。'
+    case 'unrecognized':
+      return '区域名称和编号未能匹配前两章地图。进入已收录且有待办的地图后显示。'
     case 'loading':
       return '正在切换区域，进入新地图后会重新核对。'
     case 'paused':
       return '日志监听已暂停。恢复监听并重新进图后显示。'
     case 'identity':
-      return '还没确认本局角色。请在「地图清单」点角色名，确认后再勾选。'
+      return '等待确认本局角色。点击下方档案，确认后按本图进度显示。'
     case 'unavailable':
       return '浮窗启动失败，请完全退出篝火后重试。'
     case 'off':
@@ -36,20 +43,22 @@ function describe(overlay: Overlay, log: Session['sensing']) {
       if (log.status === 'missing' || log.status === 'unavailable')
         return '暂时无法读取游戏日志，恢复后会自动重试。'
       if (log.manual) return '手动报点时不显示浮窗，等待游戏记录下一次进图。'
-      if (log.historical) return '上次记录仅供参考，等你在游戏里再次进图。'
+      if (log.historical) return '这次进图早于本轮监听。请在游戏里重新进入有待办的地图。'
       return '等待游戏日志确认当前地图。有待办时自动显示。'
   }
 }
 
 type Props = {
   s: Session
-  send: (action: 'overlay_demo' | 'overlay' | 'overlay_priority', value: string) => Promise<void>
+  send: (action: Action, value?: string) => Promise<void>
   close: () => void
   browse: () => void
 }
 
 export function OverlayPanel({ s, send, close, browse }: Props) {
   const o = s.overlay
+  const log = s.sensing
+  const place = log.manual || log.loading ? '' : log.area
   const priorities = o?.priorities
   const running = o?.demo === 'on'
   const pending = o?.demo === 'starting' || o?.demo === 'stopping'
@@ -102,7 +111,11 @@ export function OverlayPanel({ s, send, close, browse }: Props) {
       <section className="overlay-status" aria-live="polite">
         <ListChecks />
         <div>
-          {o?.priorities ? describe(o, s.sensing) : oldCoreHint}
+          {place && <strong>{log.historical ? '上次记录 · ' : ''}{place}</strong>}
+          <div>{o?.priorities ? describe(o, log) : oldCoreHint}</div>
+          {o?.enabled && s.campaign.locked && <ProfilePicker s={s} send={send} />}
+          {o?.reason === 'paused' &&
+            <button className="text-button" onClick={() => send('watch', 'on')}>恢复日志监听</button>}
           {o?.saveError && <p className="warning">设置保存失败，仅本局生效。</p>}
         </div>
       </section>

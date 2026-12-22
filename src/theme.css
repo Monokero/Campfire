@@ -718,6 +718,9 @@ aside .status-strip summary > svg:last-child { margin-left: 0; }
   border-radius: 9px;
 }
 .overlay-status svg { width: 17px; height: 20px; flex-shrink: 0; }
+.overlay-status > div { display: grid; min-width: 0; gap: 4px; line-height: 1.55; }
+.overlay-status strong { color: var(--text); }
+.overlay-status button { margin-top: 4px; justify-self: start; }
 .overlay-option { gap: 16px; }
 .overlay-levels { display: grid; gap: 8px; }
 .overlay-choices {

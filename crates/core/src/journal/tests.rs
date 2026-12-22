@@ -50,6 +50,9 @@ fn unique_areas_and_independent_bonuses() {
         assert!(a.rewards.is_sorted_by_key(|r| r.priority));
         for r in &a.rewards {
             assert_eq!(r.category == "永久", r.priority == Priority::Permanent);
+            if let Some(ids) = &r.overlay_ids {
+                assert!(!ids.is_empty() && ids.iter().all(|id| a.ids.contains(id)));
+            }
             assert!(
                 keys.insert(&r.key)
                     && !r.check.is_empty()

@@ -12,6 +12,7 @@ import Scenery from './Scenery'
 import { Atlas, MapSummary, MapReason } from './Atlas'
 import { Dialog, IconButton } from './Controls'
 import { OverlayPanel } from './OverlayPanel'
+import { ModelSettings } from './ModelSettings'
 import './theme.css'
 
 type Modal = 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay'
@@ -135,7 +136,8 @@ function Reports({ s, send, open, hidden }: PaneProps & { open: Expand; hidden: 
 
 function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
   const [input, setInput] = useState('')
-  useEffect(() => { setInput('') }, [s.campaign.revision])
+  const [blockedKey, blockKey] = useState(false)
+  useEffect(() => { setInput(''); blockKey(false) }, [s.campaign.revision])
   const [ideas, setIdeas] = useState(false)
   const presets = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -213,11 +215,15 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
           <MessageCircle />
           篝火对话
         </h2>
-        <span className="tag">
+        {s.deepseek?.enabled ? (
+          <button className="cloud-indicator" onClick={() => open('model')} title="自由提问将发送至 DeepSeek，点击切换">
+            <Brain />DeepSeek · 云端
+          </button>
+        ) : <span className="tag">
           <BookOpen />
           {topics[s.topic]}
           {s.level > 0 ? ' · ' + ['', '第一条线索', '进一步提示', '直接解答'][s.level] : ''}
-        </span>
+        </span>}
       </div>
       <div className="chat" ref={feed} role="log" aria-label="篝火对话">
         {s.history.map((m, i) => (
@@ -234,17 +240,22 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
             </div>
           </article>
         ))}
-        {s.thinking && <p className="subtle">本机模型正在思考…</p>}
+        {s.thinking && <p className="subtle">{s.deepseek?.enabled ? 'DeepSeek 正在回答…' : '本机模型正在思考…'}</p>}
       </div>
       <div className="composer">
+        {blockedKey && <p role="alert">已拦截疑似密钥。请只在「模型设置」的密钥框中填写。</p>}
         <div className="entry">
           <textarea
             rows={2}
             value={input}
             maxLength={320}
             aria-label="和篝火说话"
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="和篝火说点什么…"
+            onChange={(e) => {
+              const blocked = /sk-[a-z0-9_-]{8,}/i.test(e.target.value)
+              blockKey(blocked)
+              setInput(blocked ? '' : e.target.value)
+            }}
+            placeholder={s.deepseek?.enabled ? '自由提问发往 DeepSeek，请勿输入隐私…' : '和篝火说点什么…'}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
@@ -270,7 +281,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
                   </div>
                 )}
               </div>
-              <IconButton label="模型设置" tip={s.model ? '模型设置 · Ollama' : '模型设置 · 本地引导'} onClick={() => open('model')}>
+              <IconButton label="模型设置" tip={s.deepseek?.enabled ? '模型设置 · DeepSeek' : s.model ? '模型设置 · Ollama' : '模型设置 · 本地引导'} onClick={() => open('model')}>
                 <Settings2 />
               </IconButton>
               <IconButton className="primary" disabled={!input.trim() || s.thinking} onClick={ask} label="发送"><ArrowUp /></IconButton>
@@ -279,26 +290,6 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
         </div>
       </div>
     </main>
-  )
-}
-
-function ModelSettings({ s, send, close }: PaneProps & { close: () => void }) {
-  const [name, edit] = useState(s.model)
-  return (
-    <Dialog title="自由问答 · 本机 Ollama" icon={<Settings2 />} close={close}>
-      <p>填写本地运行的模型名。自由提问会把最近 6 条对话和阵亡次数发到本机 11434 端口。报点和提醒仍由规则处理。</p>
-      <input
-        aria-label="本地模型名" maxLength={80}
-        placeholder="填写 ollama list 显示的本地模型名"
-        value={name} onChange={(e) => edit(e.target.value)}
-      />
-      <div className="buttons">
-        <button onClick={close}>取消</button>
-        <button onClick={() => { send('model', ''); close() }}>本地引导</button>
-        <button className="primary" disabled={!name.trim() || /cloud/i.test(name)}
-          onClick={() => { send('model', name.trim()); close() }}>使用模型</button>
-      </div>
-    </Dialog>
   )
 }
 
@@ -484,7 +475,7 @@ function App() {
       </footer>
       {modal === 'overlay' && <OverlayPanel s={s} send={request} close={close} browse={() => show('atlas')} />}
       {modal === 'atlas' && <Atlas s={s} send={request} close={close} />}
-      {modal === 'model' && <ModelSettings s={s} send={request} close={close} />}
+      {modal === 'model' && <ModelSettings s={s} send={request} close={close} sync={set} />}
       {(modal === 'stop' || modal === 'reset' || modal === 'update') && (
         <Dialog title={modal === 'update' ? `更新到 ${selectedVersion}？` : modal === 'stop' ? '退出篝火和后台？' : '开始新一局？'} close={close}>
           <p>

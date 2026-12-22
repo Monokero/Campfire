@@ -44,36 +44,39 @@ fn only_known_live_maps_with_structured_targets_have_rows() {
     let atlas = Journal::new(Poe2.atlas());
     for (i, a) in atlas.atlas.maps.iter().enumerate() {
         let at = i as u64 * 1000;
-        visit(&mut e, &a.ids[0], &a.name, i as u64, true);
-        for flags in 0..8 {
-            e.journal.configure_checklist(OverlayPriorities {
-                recommended: flags & 1 != 0,
-                optional: flags & 2 != 0,
-                exploration: flags & 4 != 0,
-            });
-            let expected: Vec<_> = a
-                .rewards
-                .iter()
-                .filter(|r| match r.priority {
-                    Priority::Permanent => true,
-                    Priority::Recommended => flags & 1 != 0,
-                    Priority::Optional => flags & 2 != 0,
-                    Priority::Exploration => flags & 4 != 0,
-                })
-                .collect();
-            let view = e.checklist(at);
-            if expected.is_empty() {
-                assert_eq!(view, None);
-                continue;
-            }
-            let view = view.unwrap();
-            assert_eq!(view.area, a.name);
-            assert_eq!(view.profile, 1);
-            assert_eq!(view.rows.len(), expected.len());
-            for (row, reward) in view.rows.iter().zip(expected) {
-                assert_eq!(row.priority, reward.priority);
-                assert!(row.label.starts_with(&reward.check));
-                assert!(!row.done && row.label.chars().count() <= 14);
+        for id in &a.ids {
+            visit(&mut e, id, &a.name, i as u64, true);
+            for flags in 0..8 {
+                e.journal.configure_checklist(OverlayPriorities {
+                    recommended: flags & 1 != 0,
+                    optional: flags & 2 != 0,
+                    exploration: flags & 4 != 0,
+                });
+                let expected: Vec<_> = a
+                    .rewards
+                    .iter()
+                    .filter(|r| r.overlay_ids.as_ref().is_none_or(|ids| ids.contains(id)))
+                    .filter(|r| match r.priority {
+                        Priority::Permanent => true,
+                        Priority::Recommended => flags & 1 != 0,
+                        Priority::Optional => flags & 2 != 0,
+                        Priority::Exploration => flags & 4 != 0,
+                    })
+                    .collect();
+                let view = e.checklist(at);
+                if expected.is_empty() {
+                    assert_eq!(view, None);
+                    continue;
+                }
+                let view = view.unwrap();
+                assert_eq!(view.area, a.name);
+                assert_eq!(view.profile, 1);
+                assert_eq!(view.rows.len(), expected.len());
+                for (row, reward) in view.rows.iter().zip(expected) {
+                    assert_eq!(row.priority, reward.priority);
+                    assert!(row.label.starts_with(&reward.check));
+                    assert!(!row.done && row.label.chars().count() <= 14);
+                }
             }
         }
     }
@@ -85,6 +88,111 @@ fn only_known_live_maps_with_structured_targets_have_rows() {
         visit(&mut e, id, name, 60, live);
         assert!(e.checklist(60000).is_none());
     }
+}
+
+#[test]
+#[cfg(windows)]
+fn field_confirmation_keeps_eligible_rows_but_replaces_every_old_handle() {
+    let mut e = game();
+    e.source("watching", 0);
+    visit(&mut e, "G2_2", "叛徒小径", 1, true);
+    let old = e.checklist(1000).unwrap().rows[0].token.clone();
+    for step in [2, 5] {
+        let revision = e.journal.revision();
+        e.update(BindProfile(format!("{revision}:虚构一号")), step);
+        assert_eq!(e.checklist_summary(step * 1000), ("ready", 2, 0));
+        assert!(!e.checklist_click(old.clone(), step * 1000 + 1));
+        if step == 2 {
+            e.update(AutoSwitch(false), 3);
+            visit(&mut e, "G2_2", "叛徒小径", 4, true);
+        }
+    }
+    let active = e.checklist(6000).unwrap().rows[0].token.clone();
+    e.update(Profile("2".into()), 7);
+    let revision = e.journal.revision();
+    e.update(BindProfile(format!("{revision}:虚构二号")), 8);
+    assert!(!e.checklist_click(active, 8001));
+    assert_eq!(e.checklist_summary(8002), ("waiting", 0, 0));
+    assert!(e.journal.snapshot(8003).marks.is_empty());
+}
+
+#[test]
+#[cfg(windows)]
+fn confirmation_never_revives_history_manual_or_disconnected_visits() {
+    for scenario in [
+        "history",
+        "manual",
+        "loading",
+        "disconnect",
+        "session",
+        "logout",
+        "town",
+    ] {
+        let mut e = game();
+        e.source("watching", 0);
+        visit(&mut e, "G2_2", "叛徒小径", 1, scenario != "history");
+        match scenario {
+            "manual" => {
+                e.update(Explore, 2);
+            }
+            "loading" => {
+                e.observe(Signal::Travel, true, 2000);
+            }
+            "disconnect" => {
+                e.source("missing", 2000);
+            }
+            "session" => {
+                e.observe(Signal::Session, true, 2000);
+            }
+            "logout" => {
+                e.update(Reset, 2);
+            }
+            "town" => visit(&mut e, "G2_town", "阿杜拉的商队", 2, true),
+            _ => {}
+        }
+        let revision = e.journal.revision();
+        e.update(BindProfile(format!("{revision}:虚构一号")), 3);
+        assert!(e.checklist(3000).is_none(), "{scenario}");
+        assert_eq!(e.checklist_summary(3000), ("waiting", 0, 0), "{scenario}");
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn halani_has_instance_specific_rows_and_separate_hidden_reasons() {
+    let mut e = game();
+    e.source("watching", 0);
+    visit(&mut e, "G2_3", "哈拉尼之门", 1, true);
+    let old = e.checklist(1000).unwrap().rows[0].token.clone();
+    assert_eq!(e.checklist_summary(1000), ("ready", 1, 0));
+    for (t, id) in [(2, "G2_3a"), (3, "G2_3s")] {
+        visit(&mut e, id, "哈拉尼之门", t, true);
+        assert_eq!(e.checklist_summary(t * 1000), ("restricted", 0, 0));
+        assert!(!e.checklist_click(old.clone(), t * 1000 + 1));
+    }
+    let revision = e.journal.revision();
+    e.update(BindProfile(format!("{revision}:虚构一号")), 4);
+    assert_eq!(e.checklist_summary(4000), ("restricted", 0, 0));
+    visit(&mut e, "G2_2", "哈拉尼之门", 5, true);
+    assert_eq!(e.checklist_summary(5000), ("unrecognized", 0, 0));
+    visit(&mut e, "G1_10", "盘根幽穴", 6, true);
+    assert_eq!(e.checklist_summary(6000), ("unlisted", 0, 0));
+    visit(&mut e, "G2_3", "哈拉尼之门", 7, true);
+    e.journal.configure_checklist(OverlayPriorities {
+        recommended: false,
+        ..Default::default()
+    });
+    assert_eq!(e.checklist_summary(7000), ("filtered", 0, 1));
+    e.journal.configure_checklist(OverlayPriorities::default());
+    assert!(!e.checklist_click(old, 7001));
+    let row = &e.checklist(7002).unwrap().rows[0];
+    assert!(row.label.contains("扎卡"));
+    assert!(e.checklist_click(row.token.clone(), 7003));
+    assert_eq!(e.journal.status("halani-zarka"), "done");
+    assert_eq!(e.checklist_summary(12003), ("empty", 0, 0));
+    visit(&mut e, "G2_town", "阿杜拉的商队", 13, true);
+    assert_eq!(e.checklist_summary(13000), ("town", 0, 0));
+    assert!(alerts(&e.update(State, 21)).is_empty());
 }
 
 #[test]

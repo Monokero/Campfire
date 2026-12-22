@@ -16,7 +16,7 @@ using System.Windows.Forms;
 
 internal static class KethDemo
 {
-    internal const string Version = "0.5.0-preview.4";
+    internal const string Version = "0.5.0-preview.5";
     private static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     private static readonly string Core = Path.Combine(Root, "campfire-core.exe");
     private static readonly string Temp = Path.GetFullPath(Path.GetTempPath());

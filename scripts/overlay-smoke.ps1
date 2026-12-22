@@ -219,7 +219,7 @@ try {
     Save-Panel 'linked'
     Add-TestArea 'G1_10' '盘根幽穴'
     Wait-Check 'no objectives' {Test-Height 1}
-    if ((& $exe --status | ConvertFrom-Json).overlay.reason -ne 'empty') {throw 'Expected an empty map'}
+    if ((& $exe --status | ConvertFrom-Json).overlay.reason -ne 'unlisted') {throw 'Expected a route-only map'}
     Add-TestArea 'G2_8' '德莎尔'
     Wait-Check 'one new pending' {Test-Height 62}
     Save-Panel 'one'
@@ -323,12 +323,41 @@ try {
         $maps = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../data/poe2-cn.json') -Raw | ConvertFrom-Json).maps
         $count = 0
         foreach ($map in ($maps | Where-Object { $_.rewards.Count -gt 0 })) {
-            Add-TestArea $map.ids[0] $map.name
-            Wait-Check "area $($map.name)" {Test-Height (36 + 26 * $map.rewards.Count)}
-            Save-Panel ("map-" + $map.rewards[0].key)
+            $ids = if ($map.rewards | Where-Object { $_.overlayIds }) { $map.ids } else { $map.ids[0] }
+            foreach ($id in $ids) {
+                $rows = @($map.rewards | Where-Object { !$_.overlayIds -or $_.overlayIds -ccontains $id })
+                $beforeEvents = (& $exe --status | ConvertFrom-Json).sensing.events
+                Add-TestArea $id $map.name
+                # Different instances can share the same area name and height.
+                Wait-Check "fresh visit $id" {
+                    $state = & $exe --status | ConvertFrom-Json
+                    $state.sensing.events -gt $beforeEvents -and $state.sensing.area -eq $map.name
+                }
+                if (!$rows.Count) {
+                    Wait-Check "restricted $id" {Test-Height 1}
+                    if ((& $exe --status | ConvertFrom-Json).overlay.reason -ne 'restricted') {throw "Wrong reason for $id"}
+                    continue
+                }
+                Wait-Check "area $id" {Test-Height (36 + 26 * $rows.Count)}
+                Save-Panel ("map-" + $rows[0].key)
+            }
             $count++
         }
         Write-Host "PASS: $count reward maps, all categories"
+        Add-TestArea 'G2_3' '哈拉尼之门'
+        Wait-Check 'Zarka pending' {Test-Height 62}
+        Save-Panel 'halani-before'
+        $script:lastFrame = [IO.File]::GetLastWriteTimeUtc($bmp)
+        Send-RowClick 45
+        Wait-Check 'Zarka checked' {(Get-Marks).'halani-zarka' -eq 'done'}
+        Start-Sleep -Milliseconds 350
+        Save-Panel 'halani-undo'
+        Add-TestArea 'G2_3a' '哈拉尼之门'
+        Wait-Check 'no undo in another instance' {Test-Height 1}
+        Add-TestArea 'G2_3' '哈拉尼之门'
+        Wait-Check 'Zarka not offered again' {(& $exe --status | ConvertFrom-Json).overlay.reason -eq 'empty'}
+        if (!(Test-Height 1)) {throw 'Completed Zarka item returned'}
+        Write-Host 'PASS: Halani Gates battle area only, checked without duplicates'
     }
     Write-Host 'PASS: hidden daemon-only panel, history, non-activation, drag, fold, expand, mark, undo, double-click, timeout, linked goals, no tasks, town, log rotation, profiles, skip, pending, persistence and exit'
 } finally {

@@ -54,6 +54,18 @@ async fn dispatch(action: Action, app: tauri::AppHandle) -> Result<Snapshot, Str
     }
     Ok(snapshot)
 }
+/// Encrypt typed credentials before the local daemon connection. Do not stringify
+/// untrusted inputs or propagate transport diagnostics across the WebView bridge.
+#[tauri::command]
+async fn deepseek(operation: String, key: String) -> Result<Snapshot, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let change = campfire_protocol::credential::Change::new(&operation, &key)?;
+        invoke(Action::Deepseek(change)).map_err(|_| "设置未送达，请确认后台和工作台是同一版本。")
+    })
+    .await
+    .map_err(|_| "无法处理密钥设置。")?
+}
+
 /// Open only a single PoE2DB Chinese data page on an explicit reference click.
 #[tauri::command]
 fn reference(page: String) -> Result<(), String> {
@@ -93,7 +105,9 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![attach, dispatch, reference])
+        .invoke_handler(tauri::generate_handler![
+            attach, dispatch, reference, deepseek
+        ])
         .run(tauri::generate_context!())
         .expect("Campfire UI failed");
 }

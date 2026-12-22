@@ -106,6 +106,7 @@ async function run() {
   await visibleOnScreen(page.getByRole('tooltip'))
   await shot('tooltip')
   await button('模型设置').click()
+  await button('Ollama').click()
   await page.getByRole('textbox', { name: '本地模型名' }).waitFor()
   await page.keyboard.press('Escape')
   await page.getByRole('dialog').waitFor({ state: 'hidden' })

@@ -46,9 +46,16 @@ struct Undo {
 }
 
 impl ActiveRows {
-    pub(super) fn enter(&mut self, rewards: &[Item]) {
+    pub(super) fn enter(&mut self, id: &str, rewards: &[Item]) {
         debug_assert!(self.rows.is_empty());
         for item in rewards {
+            // Some zones reuse their displayed name during incompatible
+            // campaign phases. Filter before creating any clickable handle.
+            if let Some(ids) = &item.overlay_ids
+                && !ids.iter().any(|expected| expected == id)
+            {
+                continue;
+            }
             self.serial += 1;
             self.rows.push(Row {
                 key: item.key.clone(),
@@ -100,8 +107,23 @@ impl Journal {
     }
 
     #[cfg(windows)]
-    pub fn current_area_is(&self, area: &str) -> bool {
-        !area.is_empty() && self.area == area
+    pub fn unavailable_reason(&self, area: &str) -> Option<&'static str> {
+        if area.is_empty() || self.area != area {
+            return Some("unrecognized");
+        }
+        if !self.checklist.rows.is_empty() {
+            return None;
+        }
+        let has_targets = self
+            .atlas
+            .maps
+            .iter()
+            .any(|a| a.name == area && !a.rewards.is_empty());
+        Some(if has_targets {
+            "restricted"
+        } else {
+            "unlisted"
+        })
     }
 
     pub fn invalidate_checklist(&mut self) {
