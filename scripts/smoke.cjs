@@ -6,7 +6,7 @@ const { spawn, spawnSync } = require('node:child_process')
 const fs = require('fs'),
   path = require('path'),
   assert = require('node:assert/strict')
-const exe = path.resolve(process.argv[2] || 'portable')
+const exe = path.resolve(process.argv[2] || 'target/release')
 const qa = process.argv.includes('--headless') ? createSession(exe) : null
 fs.mkdirSync('.tools', { recursive: true })
 const dir = qa?.dir ?? fs.mkdtempSync(path.resolve('.tools/qa-'))

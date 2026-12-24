@@ -87,11 +87,13 @@ fn reference(page: String) -> Result<(), String> {
 fn main() {
     #[cfg(windows)]
     {
-        let background = env::args_os().nth(1).is_some_and(|v| v == "--background");
-        match install::launch(background) {
+        let arg = env::args_os().nth(1);
+        let background = arg.as_ref().is_some_and(|v| v == "--background");
+        let install_only = arg.as_ref().is_some_and(|v| v == "--install-only");
+        match install::launch(background, install_only) {
             Ok(true) => return,
             Ok(false) => {}
-            Err(_) => install::failed(background),
+            Err(_) => install::failed(background || install_only),
         }
     }
     tauri::Builder::default()

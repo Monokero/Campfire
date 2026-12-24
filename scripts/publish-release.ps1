@@ -1,6 +1,6 @@
 #Requires -Version 7.2
 #Requires -PSEdition Core
-param([switch]$SkipBuild, [string]$BinDir = 'portable')
+param([switch]$SkipBuild, [string]$BinDir)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root

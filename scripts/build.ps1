@@ -1,4 +1,5 @@
-param([switch] $SkipInstall)
+#Requires -Version 7.2
+param([switch]$SkipInstall, [string]$OutputDirectory = 'release')
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 if (Test-Path -LiteralPath '.tools\cargo\bin\rustup.exe') {
@@ -12,15 +13,14 @@ if (-not $SkipInstall) {
 }
 npm.cmd run build
 if ($LASTEXITCODE) {throw 'Frontend failed'}
-cargo test --release --locked -p campfire-core
-if ($LASTEXITCODE) {throw 'Core tests failed'}
+cargo test --release --workspace --locked
+if ($LASTEXITCODE) {throw 'Workspace tests failed'}
 cargo build --release --workspace --locked
 if ($LASTEXITCODE) {throw 'Rust build failed'}
-$target = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).target_directory
-New-Item -Path portable -ItemType Directory -Force | Out-Null
-foreach ($exe in 'campfire.exe','campfire-core.exe') {
-    Copy-Item -LiteralPath (Join-Path $target "release\$exe") -Destination portable -Force
+$version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+if ($version -match '-preview\.') {
+    & "$PSScriptRoot/package-preview.ps1" -OutputDirectory $OutputDirectory
+} else {
+    # Stable packaging and signing are explicit operations on a release machine.
+    Write-Host "Built $version. Use package-release.ps1 for a signed release."
 }
-Copy-Item -LiteralPath docs/START.txt -Destination portable -Force
-Copy-Item -LiteralPath docs/poe2-act1-2.md -Destination portable -Force
-Write-Host "Ready: $PWD\portable\campfire.exe"

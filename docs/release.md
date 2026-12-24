@@ -14,7 +14,7 @@
 
 1. 递增稳定版本号，例如从 `0.4.0` 到 `0.4.1`。同步 `Cargo.toml`、`Cargo.lock`、`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json` 和版本说明。
 2. 确认作者和提交者使用 GitHub noreply 邮箱。检查公开内容中没有私人日志、账号、路径或凭据。提交已审查的变更并推送到公开仓库的 `main`，确认 [Windows CI](https://github.com/Monokero/Campfire/actions/workflows/ci.yml) 通过。
-3. 关闭当前电脑上从该工程 `portable` 目录运行的工作台和后台，确保本地 `main` 与公开分支一致且工作区干净。在项目根目录运行以下命令。
+3. 确保本地 `main` 与公开分支一致且工作区干净。在项目根目录运行以下命令。
 
 ```powershell
 pwsh -NoProfile -File scripts/publish-release.ps1
@@ -22,7 +22,9 @@ pwsh -NoProfile -File scripts/publish-release.ps1
 
 此命令会调用现有构建脚本，检查版本，打包，使用本机密钥签名，再向 GitHub 推送该提交的单个轻量标签。脚本使用 [GitHub CLI 创建草稿](https://cli.github.com/manual/gh_release_create)，核对两个附件各自的 [SHA-256 摘要](https://docs.github.com/en/rest/releases/releases#get-a-release)后[公开并设为最新版](https://cli.github.com/manual/gh_release_edit)。它不会推送分支、历史标签或覆盖同名版本。
 
-若已单独构建并确认二进制与当前提交一致，可加 `-SkipBuild` 复用 `portable`。从其他目录读取二进制时加 `-SkipBuild -BinDir target/release`。这两个参数也适用于下方本机打包命令。跳过构建时仍需保留锁定的 Windows Cargo 依赖缓存和 `node_modules`，用于离线生成声明。版本检查不能替代构建来源检查。
+若已单独构建并确认二进制与当前提交一致，可加 `-SkipBuild` 复用 Cargo 的 `target/release`。从其他目录读取二进制时加 `-SkipBuild -BinDir <目录>`。这两个参数也适用于下方本机打包命令。跳过构建时仍需保留锁定的 Windows Cargo 依赖缓存和 `node_modules`，用于离线生成声明。版本检查不能替代构建来源检查。
+
+本地预览只生成 `release/Campfire/` 和 `release/Campfire.zip`，不使用正式版签名或发布渠道。预览号不可用于正式版打包。开发历史查 Git 提交，正式发布历史查 GitHub 标签与 Release。
 
 ## 在本机检查签名包
 

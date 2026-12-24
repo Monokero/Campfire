@@ -129,13 +129,13 @@ fn install(source: &Path, target: &Path, data: &Path) -> io::Result<()> {
     result
 }
 
-pub fn launch(background: bool) -> io::Result<bool> {
+pub fn launch(background: bool, install_only: bool) -> io::Result<bool> {
     let source = env::current_exe()?
         .parent()
         .ok_or(io::ErrorKind::NotFound)?
         .to_owned();
     if !source.join(NOTICE).is_file() {
-        return if background {
+        return if background || install_only {
             Err(io::ErrorKind::NotFound.into())
         } else {
             Ok(false)
@@ -151,10 +151,15 @@ pub fn launch(background: bool) -> io::Result<bool> {
     let target = root.join(if PREVIEW { "app-preview" } else { "app" });
     let installed = target.exists() && target.canonicalize()? == source.canonicalize()?;
     if installed && !background {
-        return Ok(false);
+        return Ok(install_only);
     }
     if !installed {
         install(&source, &target, &data)?;
+    }
+    // Use the same per-channel paths, lock and version gate for a quiet
+    // refresh. No workbench, daemon, log reader or model starts in this mode.
+    if install_only {
+        return Ok(true);
     }
     Command::new(target.join(if background { CORE } else { UI }))
         .current_dir(target)

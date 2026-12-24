@@ -1,6 +1,6 @@
 # 篝火 Campfire
 
-Windows x64 桌面预览版 0.5.0-preview.6。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.7。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
 **[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
 
@@ -59,7 +59,7 @@ data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-
 
 默认自动切换。重启或登录后，已关联的档案先显示「待确认」，暂停勾选，防止写错角色。已关联名字的新升级记录可触发切档。陌生升级只列为候选。同一角色紧邻的阵亡和击败详情可自动关联空档，没有空档会另建。上述规则来自本机国服样本，客户端没有提供可靠的当前角色 ID。队友进出记录用于排除他人，组队、改名或重用同名角色时请核对。
 
-档案保存在 `%LOCALAPPDATA%\Campfire\v1\poe2-progress-v3.json`。若不存在，按 v2、v1 顺序读取旧版三份档案及设置，第一次有效修改才写 v3。v1、v2 保留，之后两边进度独立，不能自动合并。preview.4 至 preview.6 共用 v3。记录新增的宝石后，强行单跑 preview.4 的旧后台会因不认识新条目而拒读、拒写。请保留进度文件，完全退出旧后台再打开新版。
+档案保存在 `%LOCALAPPDATA%\Campfire\v1\poe2-progress-v3.json`。若不存在，按 v2、v1 顺序读取旧版三份档案及设置，第一次有效修改才写 v3。v1、v2 保留，之后两边进度独立，不能自动合并。preview.4 至 preview.7 共用 v3。记录新增的宝石后，强行单跑 preview.4 的旧后台会因不认识新条目而拒读、拒写。请保留进度文件，完全退出旧后台再打开新版。
 
 浮窗类别偏好单独保存在 `checklist-priorities-v1.json`。进度文件不可读时，原文件保留并提示保存失败。新一局或退出不清除勾选，选择「待核对」可撤销单项记录。测试会话用 `CAMPFIRE_DATA_DIR` 隔离。
 
@@ -79,7 +79,7 @@ data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-
 
 ## 开始
 
-打开本地预览目录 `release/Campfire-0.5.0-preview.6` 中的 `campfire.exe`，保留同目录所有文件。关闭窗口只关前端。用右上角电源按钮或托盘菜单完全退出。预览包未签名，不安装系统服务，不设置自启动。
+本地预览的桌面快捷方式只需指向 `release/Campfire/campfire.exe`。每次构建都更新这里，项目路径不变就无需重新创建快捷方式。请保留同目录的全部文件。关闭窗口只关前端。用右上角电源按钮或托盘菜单完全退出。预览包未签名，不安装系统服务，不设置自启动。
 
 | 路径 | 职责 |
 |---|---|
@@ -95,40 +95,42 @@ data/poe2-cn.json 是版本化知识库。更新它后运行 node scripts/atlas-
 
 ## 本地构建
 
-依赖 Windows x64、MSVC C++ 构建工具和 Windows SDK、WebView2、Node.js 22.12+ 或 24、Rust stable MSVC。仓库外的新检出需要自行提供工具链。此电脑的 Rust 位于被忽略的 `.tools` 目录，脚本只在进程内设置路径。构建前请完全退出当前便携版。
+依赖 Windows x64、PowerShell 7.2+、MSVC C++ 构建工具和 Windows SDK、WebView2、Node.js 22.12+ 或 24、Rust stable MSVC。仓库外的新检出需要自行提供工具链。此电脑的 Rust 位于被忽略的 `.tools` 目录，脚本只在进程内设置路径。
 
 ```powershell
 npm.cmd run desktop
-.\portable\campfire.exe
+.\release\Campfire\campfire.exe
 ```
 
-构建脚本依次执行 npm ci、TypeScript 检查、Vite 构建、Rust 核心测试和 release 构建。已安装前端依赖时可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -SkipInstall`。Rust 直接使用 Cargo 和 tauri-build 嵌入 dist。浏览器单开 Vite 不具备 Tauri IPC。锁文件均已提交。
+构建脚本依次执行 npm ci、TypeScript 检查、Vite 构建、Rust 工作区测试和 release 构建。预览版随后自动打包并验证。已安装前端依赖时可运行 `npm.cmd run desktop -- -SkipInstall`。Rust 直接使用 Cargo 和 tauri-build 嵌入 dist。浏览器单开 Vite 不具备 Tauri IPC。锁文件均已提交。
 
 ## 运行与验证
 
 ### 本地预览包
 
-在项目根目录使用 PowerShell 7.2 或更新版本。先安装锁定的 npm 依赖，配置好 Rust 和 MSVC，再构建工作台与后台。以下步骤只使用 `target/release` 成品，不替换现有 `portable`。预览包不签名，也不会上传。
+每轮交付递增预览版本号，保持 Cargo、npm、工作台配置、锁文件和说明一致。版本历史查 Git 提交和 GitHub 标签。原安装器只允许更高版本替换，同版重打包不会覆盖已安装的程序。
+
+项目保留一个预览入口 `release/Campfire/campfire.exe` 和一份 `release/Campfire.zip`。先在临时目录核验文件和版本，再解压并运行隐藏的克斯演示。通过后才整体换入。固定目录若含额外文件或链接，脚本会停止。预览包不签名，不上传，也不接收正式版自动更新。正式版另走 [签名发布流程](docs/release.md)。
+
+正常更新时，等本局结束后从旧版托盘选「完全退出」，再用原快捷方式启动。若只想更新已安装文件而不打开窗口或后台，可在退出后运行 `.\release\Campfire\campfire.exe --install-only`。这两种方式均沿用本机档案。单独重打已编译的预览版和检查成品可用以下命令。
 
 ```powershell
-npm.cmd ci
-npm.cmd run build
-cargo build --release --workspace --locked
-pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 pwsh -NoProfile -File scripts/package-preview.ps1
+pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly
+pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 ```
 
-打包脚本使用 Windows 的 .NET Framework 4.x 编译器将 `scripts/KethDemo.cs` 编译成无控制台入口，输出 `release/Campfire-0.5.0-preview.6` 和同名 ZIP。已有同名产物时停止，保留原文件。脚本会解压后以 `--self-test` 隐藏启动一次，检查模拟克斯日志、两项默认目标、禁更新、朗读关闭和演示进程退出。可用 `pwsh -NoProfile -File scripts/package-preview.ps1 -CheckOnly` 复验已打包的文件。检查过程不会启动游戏或调用真实档案的后台。
+需要隔离打包测试时，可给 `build.ps1` 或 `package-preview.ps1` 传 `-OutputDirectory .tools/pack-test`。打包不会打开游戏、监听真实日志或连接日常后台。
 
 ### 其他检查
 
 `node scripts/model-settings-smoke.cjs target/release` 在隔离目录验证自动启用、密钥切换及最近七天的用量界面。`node scripts/model-usage-smoke.cjs target/release` 使用本机模拟服务验证计数、重启恢复和问答隔离。两项测试都不需要真实密钥。
 
-`pwsh -NoProfile -File scripts/tray-smoke.ps1 portable` 在交互式 Windows 桌面上启动隔离的测试后台。脚本向测试实例发送托盘回调，核验图标注册、打开、最小化恢复、关窗驻留、静音、重开和完全退出。回调消息号与窗口类名来自当前锁定的 tray-icon 版本，升级该依赖时需重新核对。
+`pwsh -NoProfile -File scripts/tray-smoke.ps1 target/release` 在交互式 Windows 桌面上启动隔离的测试后台。脚本向测试实例发送托盘回调，核验图标注册、打开、最小化恢复、关窗驻留、静音、重开和完全退出。回调消息号与窗口类名来自当前锁定的 tray-icon 版本，升级该依赖时需重新核对。
 
-`node scripts/log-smoke.cjs` 使用无头 Edge、构建后的 React 和真实后台，替换 Tauri 调用桥，自动验证脱敏模拟日志、暂停恢复、去重、回城取消、提醒和两种窗口尺寸。`.\portable\campfire-core.exe --audit '完整的日志路径' | Out-String` 独立统计文件中的完整行，不连接运行中的会话，不导出内容。
+`node scripts/log-smoke.cjs` 使用无头 Edge、构建后的 React 和真实后台，替换 Tauri 调用桥，自动验证脱敏模拟日志、暂停恢复、去重、回城取消、提醒和两种窗口尺寸。`.\target\release\campfire-core.exe --audit '完整的日志路径' | Out-String` 独立统计文件中的完整行，不连接运行中的会话，不导出内容。
 
-在项目根目录运行 `node scripts/smoke.cjs` 可验证 portable 里的成品。脚本仅对测试子进程启用 WebView2 本地调试，使用独立的临时会话，检查回城撤销、专注模式、关窗计时、重新连接和退出后台。需要交互式 Windows 桌面。截图仅保存在被 Git 忽略的 `.tools` 下。
+在项目根目录运行 `node scripts/smoke.cjs` 可验证 `target/release` 下的工作台与后台。脚本仅对测试子进程启用 WebView2 本地调试，使用独立的临时会话，检查回城撤销、专注模式、关窗计时、重新连接和退出后台。需要交互式 Windows 桌面。截图仅保存在被 Git 忽略的 `.tools` 下。
 
 - 本机 TCP 仅绑定 127.0.0.1，系统分配临时端口。每次启动生成连接令牌，文件与单实例锁位于当前用户 LocalAppData 下的 Campfire/v1。会话与游戏日志摘要只存在内存，勾选另存本机。令牌文件不应共享。独立测试用 CAMPFIRE_DATA_DIR 隔离。
 - 启动桌面后，命令行使用 `campfire-core.exe --status` 查看快照，用 `--send` 加 JSON 操作报点。状态会在没有任何窗口和请求时继续推进。

@@ -9,7 +9,7 @@ const assert = require('node:assert/strict')
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms))
 
-function createSession(bin = 'portable', mockPort) {
+function createSession(bin = 'target/release', mockPort) {
   fs.mkdirSync('.tools', { recursive: true })
   const dir = fs.mkdtempSync(path.resolve('.tools/workbench-qa-'))
   const log = path.join(dir, 'preview.log')

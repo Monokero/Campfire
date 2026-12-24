@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("篝火 · 克斯清单演示")]
 [assembly: System.Reflection.AssemblyProduct("Campfire")]
-[assembly: System.Reflection.AssemblyVersion("0.5.0.3")]
+[assembly: System.Reflection.AssemblyVersion(PreviewVersion.FileVersion)]
 [assembly: System.Reflection.AssemblyInformationalVersion(KethDemo.Version)]
 
 internal static class KethDemo
 {
-    internal const string Version = "0.5.0-preview.6";
+    internal const string Version = PreviewVersion.Product;
     private static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     private static readonly string Core = Path.Combine(Root, "campfire-core.exe");
     private static readonly string Temp = Path.GetFullPath(Path.GetTempPath());

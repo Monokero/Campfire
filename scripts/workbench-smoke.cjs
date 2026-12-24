@@ -72,9 +72,14 @@ async function run() {
   // --start-hidden and gives the demo its own process-specific stop signal.
   const csc = path.join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
   const launcher = path.join(qa.dir, '克斯清单演示.exe')
+  const { version } = require('../package.json')
+  assert.match(version, /^\d+\.\d+\.\d+(?:-preview\.\d+)?$/)
+  const resource = path.join(qa.dir, 'Version.cs')
+  fs.writeFileSync(resource, 'internal static class PreviewVersion { public const string Product = "' +
+    version + '"; public const string FileVersion = "' + version.replace('-preview.', '.') + '"; }')
   execFileSync(csc, [
     '/nologo', '/target:winexe', '/platform:x64', '/codepage:65001',
-    '/reference:System.Windows.Forms.dll', '/out:' + launcher, path.resolve('scripts/KethDemo.cs'),
+    '/reference:System.Windows.Forms.dll', '/out:' + launcher, path.resolve('scripts/KethDemo.cs'), resource,
   ], { windowsHide: true })
   await qa.start()
   assert.equal(qa.status().overlay.demo, 'off')

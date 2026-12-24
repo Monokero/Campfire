@@ -3,37 +3,39 @@
 using namespace System.Security.Cryptography
 using namespace System.IO.Compression
 
-param([switch]$SkipBuild, [string]$BinDir = 'portable')
+param([switch]$SkipBuild, [string]$BinDir)
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Run with 64-bit PowerShell on Windows.' }
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
+$version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+if ($version -cnotmatch '\A(0|[1-9][0-9]{0,7})(\.(0|[1-9][0-9]{0,7})){2}\z') { throw 'Expected a stable x.y.z version.' }
 
 if (!$SkipBuild) {
-    if ($BinDir -ne 'portable') { throw 'Use -SkipBuild with a custom -BinDir.' }
+    if ($BinDir) { throw 'Use -SkipBuild with a custom -BinDir.' }
     & "$PSScriptRoot/build.ps1"
 } elseif (Test-Path -LiteralPath '.tools/cargo/bin/rustup.exe') {
     $env:RUSTUP_HOME = Join-Path $root '.tools/rustup'
     $env:CARGO_HOME = Join-Path $root '.tools/cargo'
     $env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
 }
+$meta = cargo metadata --locked --offline --format-version 1 --no-deps
+if ($LASTEXITCODE) { throw 'Could not read Cargo versions.' }
+$workspace = $meta | ConvertFrom-Json -AsHashtable
+if (!$BinDir) { $BinDir = Join-Path $workspace.target_directory 'release' }
 $bin = (Resolve-Path -LiteralPath $BinDir).Path
-$version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
-if ($version -cnotmatch '\A(0|[1-9][0-9]{0,7})(\.(0|[1-9][0-9]{0,7})){2}\z') { throw 'Expected a stable x.y.z version.' }
 $versions = @(
     (Get-Content -LiteralPath package-lock.json -Raw | ConvertFrom-Json -AsHashtable).version
     (Get-Content -LiteralPath src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
     (Get-Item -LiteralPath (Join-Path $bin 'campfire.exe')).VersionInfo.ProductVersion
     (Get-Item -LiteralPath (Join-Path $bin 'campfire-core.exe')).VersionInfo.ProductVersion
 )
-$meta = cargo metadata --locked --offline --format-version 1 --no-deps
-if ($LASTEXITCODE) { throw 'Could not read Cargo versions.' }
-$versions += ($meta | ConvertFrom-Json -AsHashtable).packages.version
+$versions += $workspace.packages.version
 if (@($versions | Where-Object { $_ -cne $version }).Count) {
     throw "Expected all packages and both executables at $version. Rebuild before signing."
 }
 
-# Use only the six named files. Never include local state or other files in portable/.
+# Only these six named files enter the signed release.
 $notices = & "$PSScriptRoot/third-party-notices.ps1" -Version $version
 $utf8 = [Text.UTF8Encoding]::new($false)
 $assets = [ordered]@{
