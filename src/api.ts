@@ -60,7 +60,7 @@ export type Session = {
   update?: string
   overlay?: {
     enabled: boolean
-    reason: 'off' | 'unavailable' | 'paused' | 'waiting' | 'loading' | 'town' | 'empty' | 'ready' | 'undo' | 'filtered' | 'identity' | 'unlisted' | 'unrecognized' | 'restricted'
+    reason: 'off' | 'unavailable' | 'paused' | 'waiting' | 'loading' | 'town' | 'empty' | 'ready' | 'undo' | 'filtered' | 'identity' | 'unlisted' | 'quiet' | 'unrecognized' | 'restricted'
     pending: number
     priorities?: PriorityPrefs
     filtered?: number

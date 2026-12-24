@@ -102,7 +102,7 @@ async function run() {
   assert.equal(qa.status().overlay.reason, 'town')
   assert.match(await entry.innerText(), /置顶清单/)
   await visibleOnScreen(entry)
-  await visibleOnScreen(button('全部 50 图'))
+  await visibleOnScreen(button('全部 ' + maps.length + ' 图'))
   await visibleOnScreen(page.getByRole('textbox', { name: '和篝火说话' }))
   await shot('home')
   await testTips(page)
@@ -144,7 +144,7 @@ async function run() {
   }
   assert.deepEqual(qa.status().campaign.marks, {})
   await button('查看全部地图').click()
-  await page.getByRole('dialog', { name: '一、二章地图清单' }).waitFor()
+  await page.getByRole('dialog', { name: '剧情地图清单' }).waitFor()
   await page.keyboard.press('Escape')
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
   console.log('PASS: visible checklist at camp, automatic switch, demo actions, atlas access')
@@ -166,7 +166,7 @@ async function run() {
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   await button('冒险与地图').click()
-  await visibleOnScreen(button('全部 50 图'))
+  await visibleOnScreen(button('全部 ' + maps.length + ' 图'))
   await visibleOnScreen(entry)
   await visibleOnScreen(page.getByRole('textbox', { name: '和篝火说话' }))
   await page.mouse.move(0, 0)
@@ -189,7 +189,8 @@ async function run() {
   const progress = async (permanent, recommended) => {
     const bars = page.locator('.atlas-summary .reward-progress')
     const count = (tier) => bars.locator('[data-priority="' + tier + '"] strong').innerText()
-    assert.equal(await count('必拿'), permanent + ' / 9')
+    const required = maps.flatMap((m) => m.rewards).filter((r) => r.priority === '必拿').length
+    assert.equal(await count('必拿'), permanent + ' / ' + required)
     const total = maps.flatMap((m) => m.rewards).filter((r) => r.priority === '推荐').length
     assert.equal(await count('推荐'), recommended + ' / ' + total)
   }
@@ -218,8 +219,35 @@ async function run() {
   await toggle('可选', false)
   await toggle('探索', false)
   await button('查看全部地图').click()
-  const atlas = page.getByRole('dialog', { name: '一、二章地图清单' })
+  const atlas = page.getByRole('dialog', { name: '剧情地图清单' })
   const search = atlas.getByRole('textbox', { name: '搜索地图与奖励' })
+  await atlas.getByRole('button', { name: '第三章' }).click()
+  await atlas.getByRole('heading', { name: '飞沙沼泽', exact: true }).waitFor()
+  await shot('act-three')
+  for (const [query, area, wanted] of [
+    ['技能加孔', '飞沙沼泽', '低等工匠石'],
+    ['打孔', '飞沙沼泽', '低等工匠石'],
+    ['装备打孔', '熔火宝库', '巧匠石'],
+    ['9级宝石', '飞沙沼泽', '9级未切割的技能宝石'],
+    ['宝石匠的棱镜', '神主庄园', '宝石匠的棱镜'],
+    ['费欧普罗斯贫民窟', '费欧普洛斯贫民窟', '货箱'],
+  ]) {
+    await search.fill(query)
+    await atlas.locator('.zone-list button').filter({ hasText: area }).click()
+    assert((await atlas.locator('.entry-detail').first().innerText()).includes(wanted))
+  }
+  await search.fill('奉献之核')
+  await atlas.locator('.zone-list button').filter({ hasText: '乌扎尔' }).click()
+  await atlas.getByRole('button', { name: '查看阿戈拉特的最终奖励' }).click()
+  await atlas.getByRole('heading', { name: '阿戈拉特', exact: true }).waitFor()
+  await atlas.getByRole('button', { name: '奉献之核', exact: true }).click()
+  await atlas.getByRole('heading', { name: '乌扎尔', exact: true }).waitFor()
+  for (const [chapter, area, count] of [['第四章', '掠夺点', 4], ['第六章', '奥莉安娜之梦', 3]]) {
+    await atlas.getByRole('button', { name: chapter }).click()
+    await atlas.locator('.zone-list button').filter({ hasText: area }).click()
+    assert.equal(await atlas.locator('.prereq button').count(), count)
+    await fits(page)
+  }
   for (const query of ['驱灵祭坛', '4级宝石']) {
     await search.fill(query)
     await atlas.locator('.zone-list button').filter({ hasText: '猎场' }).click()
@@ -272,20 +300,25 @@ async function run() {
   await shot('keth-checklist')
   qa.dispatch({ type: 'mark', value: 'queen:done' })
   await dialog.getByText(/本图有 1 项待办/).waitFor()
-  qa.area('G1_1', '污流河畔')
+  qa.area('G5_9', '塞西莉亚花园')
   await dialog.getByText(/还有 1 项待办未选入浮窗/).waitFor()
   await toggle('可选', true)
   await dialog.getByText(/本图有 1 项待办/).waitFor()
   await toggle('可选', false)
   qa.area('G1_10', '盘根幽穴')
-  await dialog.getByText(/这张地图没有待办/).waitFor()
+  await dialog.getByText(/本图暂无单列待办/).waitFor()
+  qa.area('G3_17', '暗胧殿堂')
+  await dialog.getByText(/这张图暂无特别需要留意的内容/).waitFor()
+  qa.area('G3_1', '飞沙沼泽')
+  await dialog.getByText(/本图有 2 项待办/).waitFor()
+  await dialog.locator('strong').filter({ hasText: '飞沙沼泽' }).waitFor()
   await dialog.getByRole('button', { name: '关闭置顶清单' }).click()
   await dialog.waitFor({ state: 'hidden' })
   await page.close()
   const small = await qa.open({ width: 890, height: 630 })
   const right = small.getByRole('button', { name: '提醒依据与记录' })
   assert.equal(await right.getAttribute('aria-expanded'), 'false')
-  await visibleOnScreen(small.getByRole('button', { name: '全部 50 图' }))
+  await visibleOnScreen(small.getByRole('button', { name: '全部 ' + maps.length + ' 图' }))
   await visibleOnScreen(small.getByRole('button', { name: '置顶清单' }))
   await fits(small)
   assert.deepEqual(qa.errors, [])

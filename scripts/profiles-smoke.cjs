@@ -5,6 +5,7 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const os = require('node:os')
 const { createSession, delay } = require('./headless-workbench.cjs')
+const { maps } = require('../data/poe2-cn.json')
 const bin = process.argv[2] || 'target/release'
 const names = ['假想一号', '假想二号', '假想三号', '假想四号', '假想五号']
 const [a, b, c, d] = names
@@ -345,7 +346,7 @@ async function ui(q) {
   q.area('G2_4_1', '克斯', 21)
   await firstTask.waitFor()
   await page.setViewportSize({ width: 1200, height: 800 })
-  await button('全部 50 图').click()
+  await button('全部 ' + maps.length + ' 图').click()
   await button('关闭地图清单').waitFor()
   await open()
   await shot('profile-nested')

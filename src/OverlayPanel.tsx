@@ -24,11 +24,13 @@ function describe(overlay: Overlay, log: Session['sensing']) {
     case 'empty':
       return '本图目标已完成或跳过。需要重查时，在全部地图里改回「待核对」。'
     case 'unlisted':
-      return '这张地图没有待办。手册暂时只收录了路线提示，可在全部地图里查看。'
+      return '本图暂无单列待办。手册里的路线或触发条件可在全部地图中查看。'
+    case 'quiet':
+      return '这张图暂无特别需要留意的内容。只在进图时短暂提示，随后自动收起。'
     case 'restricted':
       return '本图的目标只适用于其他剧情阶段，当前区域不显示。可在全部地图里查看条件。'
     case 'unrecognized':
-      return '区域名称和编号未能匹配前两章地图。进入已收录且有待办的地图后显示。'
+      return '区域名称和编号未能匹配已收录的剧情地图。进入有待办的地图后显示。'
     case 'loading':
       return '正在切换区域，进入新地图后会重新核对。'
     case 'paused':
@@ -73,7 +75,7 @@ export function OverlayPanel({ s, send, close, browse }: Props) {
       <div className="row overlay-option">
         <div>
           <strong>在游戏中自动显示</strong>
-          <p>仅在游戏位于前台且当前地图有待办时显示。</p>
+          <p>游戏在前台时显示待办。已收录但没有单列待办的野外地图只短暂提示。</p>
         </div>
         <button
           role="switch"

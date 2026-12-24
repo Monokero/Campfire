@@ -45,6 +45,9 @@ public static class ChecklistProbe {
         // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
         return (GetWindowLongW(h,-20) & 0x08000088)==0x08000088;
     }
+    public static bool PassThrough(IntPtr h) {
+        return (GetWindowLongW(h,-20) & 0x20) != 0;
+    }
 }
 '@
 
@@ -179,8 +182,36 @@ try {
         Write-Host 'PASS: hidden panel A down, switch to B, same-map B up rejected, fresh B click, identity lock and A recovery'
         return
     }
+    Add-TestArea 'G2_12' '无畏战车'
+    Wait-Check 'brief route notice' {Test-Height 32}
+    $duration = [Diagnostics.Stopwatch]::StartNew()
+    Save-Panel 'quiet'
+    $info = (& $exe --status | ConvertFrom-Json).overlay
+    if ($info.reason -ne 'quiet' -or $info.pending -or $info.filtered -or ![ChecklistProbe]::PassThrough($window)) {
+        throw 'Notice must have no rows and allow clicks to pass through'
+    }
+    Send-RowClick 16
+    Wait-Check 'notice expired automatically' {Test-Height 1}
+    if ($duration.ElapsedMilliseconds -lt 3300 -or $duration.ElapsedMilliseconds -gt 4800) {throw 'Wrong notice duration'}
+    Write-Host "PASS: noninteractive route notice disappeared after $($duration.ElapsedMilliseconds) ms"
+    Add-TestArea 'G2_12' '无畏战车'
+    Start-Sleep -Milliseconds 650
+    if (!(Test-Height 1)) { throw 'Duplicate notice during cooldown' }
+    Add-TestArea 'G3_17' '暗胧殿堂'
+    Wait-Check 'next chapter notice' {Test-Height 32}
+    Save-Panel 'quiet-third'
+    Add-TestArea 'G3_town' '金字塔营地'
+    Wait-Check 'town interrupts notice' {Test-Height 1}
+    if ((& $exe --status | ConvertFrom-Json).overlay.reason -ne 'town') {throw 'Act three town was not recognized'}
+    Add-TestArea 'G3_1' '飞沙沼泽'
+    Wait-Check 'third chapter default currency and gem' {Test-Height 88}
+    Save-Panel 'marsh'
+    Add-TestArea 'G3_3' '丛林废墟'
+    Wait-Check 'third chapter permanent' {Test-Height 62}
+    Save-Panel 'jungle'
     Add-TestArea 'G2_4_1' '克斯'
     Wait-Check 'two pending' {Test-Height 88}
+    if ([ChecklistProbe]::PassThrough($window)) { throw 'Checklist remained noninteractive' }
     Save-Panel 'two'
     $before = [ChecklistProbe]::Rect($window)
     Send-PanelEvent 0x201 20 15
@@ -218,11 +249,13 @@ try {
     Wait-Check 'one linked goal' {Test-Height 62}
     Save-Panel 'linked'
     Add-TestArea 'G1_10' '盘根幽穴'
-    Wait-Check 'no objectives' {Test-Height 1}
+    Wait-Check 'unlisted route notice' {Test-Height 32}
     if ((& $exe --status | ConvertFrom-Json).overlay.reason -ne 'unlisted') {throw 'Expected a route-only map'}
+    if (![ChecklistProbe]::PassThrough($window)) { throw 'Route notice must be noninteractive' }
+    Save-Panel 'route'
     Add-TestArea 'G2_8' '德莎尔'
-    Wait-Check 'one new pending' {Test-Height 62}
-    Save-Panel 'one'
+    Wait-Check 'Deshar permanent and two recommended' {Test-Height 114}
+    Save-Panel 'deshar'
     Send-PanelEvent 0x201 80 45
     Add-TestArea 'G2_town' '阿杜拉的商队'
     Wait-Check 'town' {Test-Height 1}
@@ -230,7 +263,7 @@ try {
     if ((Get-Marks).letter) {throw 'Stale click was accepted'}
 
     Add-TestArea 'G2_8' '德莎尔'
-    Wait-Check 'field' {Test-Height 62}
+    Wait-Check 'field' {Test-Height 114}
     $away = Join-Path $fixture 'rotated.log'
     [IO.File]::Move($env:CAMPFIRE_POE2_LOG, $away)
     Wait-Check 'missing log' {Test-Height 1}
@@ -238,7 +271,7 @@ try {
     Wait-Check 'reconnected history' {(& $exe --status | ConvertFrom-Json).sensing.status -eq 'watching'}
     if (!(Test-Height 1)) {throw 'Historical replay must not show panel'}
     Add-TestArea 'G2_8' '德莎尔'
-    Wait-Check 'fresh visit' {Test-Height 62}
+    Wait-Check 'fresh visit' {Test-Height 114}
     Send-PanelEvent 0x201 80 45
     $second = Send-Action 'profile' '2'
     Wait-Check 'profile invalidation' {Test-Height 1}
@@ -288,7 +321,7 @@ try {
     [void](Send-Action 'overlay_priority' 'optional:on')
     [void](Send-Action 'overlay_priority' 'exploration:on')
     Add-TestArea 'G1_7' '永恒园林'
-    Wait-Check 'optional and exploration enabled' {Test-Height 114}
+    Wait-Check 'exploration without recommended rows' {Test-Height 62}
     # Press a row, change the visible rows under it, then release on the new row.
     Send-PanelEvent 0x201 80 45
     [void](Send-Action 'overlay_priority' 'recommended:on')
@@ -297,7 +330,7 @@ try {
     Save-Panel 'cemetery'
     Start-Sleep -Milliseconds 300
     $m = Get-Marks
-    if ($m.hood -or $m.lachlann) {throw 'Stale filtered click was accepted'}
+    if ($m.hood -or $m.lachlann -or $m.'ruin-ring') {throw 'Stale filtered click was accepted'}
     [void](Send-Action 'overlay_priority' 'recommended:off')
     & $exe --stop | Out-Null
     if (!$daemon.WaitForExit(4000) -or [ChecklistProbe]::Find($daemon.Id) -ne [IntPtr]::Zero) {throw 'Window survived exit'}

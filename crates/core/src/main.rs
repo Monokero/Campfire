@@ -88,6 +88,8 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     let mut panel = overlay::Overlay::start(mode);
     #[cfg(windows)]
+    let mut reading_notice = false;
+    #[cfg(windows)]
     let mut controls = overlay::Controls::new(&dir, mode);
     #[cfg(windows)]
     engine.journal.configure_checklist(controls.priorities());
@@ -169,20 +171,27 @@ fn serve(inherit: bool) -> io::Result<()> {
             }
             Err(e) => return Err(e),
         }
-        if let Some(line) = engine.speech.take() {
-            speaker.say(&line);
-        }
         #[cfg(windows)]
         if let Some(icon) = tray.as_mut() {
             icon.sync(engine.muted(), updates.ready())
         }
         #[cfg(windows)]
         if let Some(panel) = panel.as_mut() {
-            panel.sync(if controls.enabled() {
-                engine.checklist(offset + start.elapsed().as_millis() as u64)
-            } else {
-                None
-            });
+            let now = offset + start.elapsed().as_millis() as u64;
+            let enabled = controls.enabled();
+            let notice = engine.field_notice(now, || enabled && panel.foreground());
+            if reading_notice && notice.is_none() {
+                speaker.stop();
+                reading_notice = false;
+            }
+            if let Some(line) = &engine.speech {
+                reading_notice = notice == Some(line.as_str());
+            }
+            let map = if enabled { engine.checklist(now) } else { None };
+            panel.sync(map, notice);
+        }
+        if let Some(line) = engine.speech.take() {
+            speaker.say(&line);
         }
     }
     speaker.stop();

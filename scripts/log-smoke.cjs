@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createSession, delay, reveal } = require('./headless-workbench.cjs')
+const { maps, chapters } = require('../data/poe2-cn.json')
 const qa = createSession(process.argv[2])
 const { area, write, errors, status } = qa
 
@@ -113,10 +114,10 @@ async function run() {
   write(': 虚构角色（决斗者）目前等级： 14')
   area('G2_4_1', '克斯', 21)
   await title('克斯')
-  await click('全部 50 图')
+  await click('全部 ' + maps.length + ' 图')
   const dlg = page.getByRole('dialog')
   await dlg.getByRole('heading', { name: '克斯', exact: true }).waitFor()
-  assert.equal(await dlg.locator('.zone-list button').count(), 27)
+  assert.equal(await dlg.locator('.zone-list button').count(), maps.filter((a) => a.act === 2).length)
   await page.screenshot({ path: '.tools/atlas-normal.png' })
   const card = (name) => dlg.locator('.entry-detail').filter({ hasText: name })
   await card('狂蟒女王卡芭菈').getByRole('button', { name: '已完成' }).click()
@@ -135,8 +136,15 @@ async function run() {
     ),
     [],
   )
+  for (const { act, label } of chapters) {
+    await click(label)
+    const list = dlg.locator('.zone-list button')
+    assert.equal(await list.count(), maps.filter((a) => a.act === act).length)
+    await dlg.getByRole('button', { name: label, pressed: true }).waitFor()
+    await click('永久')
+    assert.equal(await list.count(), maps.filter((a) => a.act === act && a.rewards.some((r) => r.type === '永久')).length)
+  }
   await click('第一章')
-  assert.equal(await dlg.locator('.zone-list button').count(), 23)
   await dlg.getByRole('textbox').fill('格鲁坎')
   await dlg.getByRole('heading', { name: '德莎尔的高塔' }).waitFor()
   await card('格鲁坎的姐妹').getByRole('button', { name: '让篝火引导我' }).click()
@@ -154,7 +162,7 @@ async function run() {
   await page.screenshot({ path: '.tools/atlas-camp.png' })
   await page.locator('article.alert').waitFor({ timeout: 10500 })
   assert.match(status().history.at(-1).text, /最后的书信/)
-  console.log('OK: both chapters, independent progress, linked relics, search, hints, caravan prompt')
+  console.log('OK: all chapters, independent progress, linked relics, search, hints, caravan prompt')
   assert.deepEqual(errors, [])
   console.log('OK: historical, pause/resume, field, death, grants, chat, cancellation, reminder')
 }

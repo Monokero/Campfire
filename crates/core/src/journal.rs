@@ -12,16 +12,52 @@ use std::{
 };
 
 #[derive(Deserialize)]
-struct Atlas {
+pub struct Atlas {
+    chapters: Vec<Chapter>,
     maps: Vec<Area>,
+}
+#[derive(Deserialize)]
+struct Chapter {
+    act: u8,
+    label: String,
 }
 #[derive(Deserialize)]
 struct Area {
     ids: Vec<String>,
     name: String,
+    #[serde(default)]
+    aliases: Vec<String>,
+    #[serde(default)]
+    quiet: bool,
+    kind: String,
     act: u8,
     tip: String,
     rewards: Vec<Item>,
+}
+
+impl Area {
+    fn names(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.name.as_str()).chain(self.aliases.iter().map(String::as_str))
+    }
+
+    fn quiet(&self) -> bool {
+        self.quiet && self.kind != "城镇" && self.rewards.is_empty()
+    }
+}
+
+impl Atlas {
+    /// Both parts of the generation/loading pair must be in the curated atlas.
+    /// Never fall back to loose text matching for a live game event.
+    pub fn lookup(&self, id: &str, name: &str) -> Option<(&str, bool)> {
+        self.maps
+            .iter()
+            .find(|a| a.ids.iter().any(|known| known == id) && a.names().any(|n| n == name))
+            .map(|a| (a.name.as_str(), a.kind == "城镇"))
+    }
+    #[cfg(all(windows, test))]
+    pub fn max_rows(&self) -> usize {
+        self.maps.iter().map(|a| a.rewards.len()).max().unwrap()
+    }
 }
 #[derive(Deserialize)]
 struct Item {
@@ -67,7 +103,7 @@ impl Priority {
 use profiles::{Identity, Save};
 
 pub struct Journal {
-    atlas: Atlas,
+    atlas: &'static Atlas,
     save: Save,
     identity: Identity,
     path: Option<PathBuf>,
@@ -84,9 +120,9 @@ pub struct Journal {
     checklist: checklist::ActiveRows,
 }
 impl Journal {
-    pub fn new(json: &str) -> Self {
+    pub fn new(atlas: &'static Atlas) -> Self {
         Self {
-            atlas: serde_json::from_str(json).expect("validated embedded atlas"),
+            atlas,
             save: Save::default(),
             identity: Identity::default(),
             path: None,
@@ -171,6 +207,23 @@ impl Journal {
             .iter()
             .find(|a| a.name == self.area)
             .map(|a| a.name.as_str())
+    }
+    #[cfg(windows)]
+    pub fn route_notice(&self) -> Option<(&'static str, &'static str)> {
+        self.atlas
+            .maps
+            .iter()
+            .find(|a| a.name == self.area && a.kind != "城镇" && a.rewards.is_empty())
+            .map(|a| {
+                (
+                    a.name.as_str(),
+                    if a.quiet() {
+                        "这张图暂无特别需要留意的内容"
+                    } else {
+                        "本图暂无单列待办"
+                    },
+                )
+            })
     }
     pub fn reset(&mut self) {
         self.clear_route();
@@ -362,7 +415,13 @@ impl Journal {
 
     // Look up the actual reward, independently of overlay preferences. In
     // particular, a level alone doesn't identify one encounter across maps.
-    fn gem_query(&mut self, q: &str, scope: Option<&str>, act: u8) -> Option<(String, u8)> {
+    fn reward_query(
+        &mut self,
+        q: &str,
+        scope: Option<&str>,
+        act: u8,
+        currency: Option<&str>,
+    ) -> Option<(String, u8)> {
         let kind = ["辅助", "技能", "精魂"]
             .into_iter()
             .find(|kind| q.contains(kind));
@@ -371,11 +430,15 @@ impl Journal {
             if !digits.is_empty() {
                 return Some(format!("{digits}级"));
             }
-            let last = prefix.chars().next_back()?;
-            "零一二三四五六七八九十"
-                .chars()
-                .position(|c| c == last)
-                .map(|n| format!("{n}级"))
+            let digit = |ch| "零一二三四五六七八九十".chars().position(|c| c == ch);
+            let mut chars = prefix.chars().rev();
+            let last = digit(chars.next()?)?;
+            let n = match (last, chars.next()) {
+                (10, Some('二')) => 20,
+                (_, Some('十')) => 10 + last,
+                _ => last,
+            };
+            Some(format!("{n}级"))
         });
         let matches: Vec<_> = self
             .atlas
@@ -384,6 +447,12 @@ impl Journal {
             .filter(|a| scope.is_none_or(|name| a.name == name) && (act == 0 || a.act == act))
             .flat_map(|a| a.rewards.iter().map(move |r| (a, r)))
             .filter(|(_, r)| {
+                if let Some(term) = currency {
+                    // A quest can pay a gem and a currency in a single bundle.
+                    return [&r.title, &r.check, &r.value]
+                        .iter()
+                        .any(|text| text.contains(term));
+                }
                 r.category == "宝石"
                     && level.as_ref().is_none_or(|s| r.value.starts_with(s))
                     && kind.is_none_or(|s| r.value.contains(s))
@@ -392,16 +461,20 @@ impl Journal {
         if let [(_, item)] = matches.as_slice() {
             return self.answer_item(item.key.clone(), q);
         }
-        let reply = Self::describe_matches(&matches);
+        let reply = if matches.is_empty() {
+            format!(
+                "清单里还没查到符合条件的{}记录。可以告诉我具体的地图或事件名。",
+                currency.unwrap_or("宝石")
+            )
+        } else {
+            Self::describe_matches(&matches)
+        };
         self.focus.clear();
         self.ambiguous = true;
         Some((reply, 0))
     }
 
     fn describe_matches(matches: &[(&Area, &Item)]) -> String {
-        if matches.is_empty() {
-            return "清单里还没查到符合条件的宝石记录。可以告诉我具体的地图或事件名。".to_owned();
-        }
         let list = matches
             .iter()
             .take(6)
@@ -434,20 +507,46 @@ impl Journal {
         ]
         .iter()
         .any(|w| q.contains(w));
+        let act = self
+            .atlas
+            .chapters
+            .iter()
+            .find(|ch| q.contains(&ch.label) || q.contains(&format!("第{}章", ch.act)))
+            .map_or(0, |ch| ch.act);
         let area = self
             .atlas
             .maps
             .iter()
-            .filter(|a| q.contains(&a.name))
-            .max_by_key(|a| a.name.len());
-        let direct: Vec<_> = self
+            .filter(|a| act == 0 || a.act == act)
+            .flat_map(|a| {
+                a.names()
+                    .filter(|name| q.contains(name))
+                    .map(move |name| (name.len(), a))
+            })
+            .max_by_key(|(len, _)| *len)
+            .map(|(_, a)| a);
+        let mut direct: Vec<_> = self
             .atlas
             .maps
             .iter()
-            .filter(|a| area.is_none_or(|named| named.name == a.name))
+            .filter(|a| act == 0 || a.act == act)
             .flat_map(|a| a.rewards.iter().map(move |r| (a, r)))
-            .filter(|(_, r)| q.contains(&r.title))
+            .filter(|(a, r)| {
+                q.contains(&r.title)
+                    && area
+                        .is_none_or(|named| named.name == a.name || r.title.contains(&named.name))
+            })
             .collect();
+        // An encounter's name may include a shorter encounter or map name.
+        // Prefer the full event unless both are mentioned separately.
+        let titles: Vec<_> = direct.iter().map(|(_, r)| r.title.as_str()).collect();
+        direct.retain(|(_, r)| {
+            !titles.iter().any(|long| {
+                long.len() > r.title.len()
+                    && long.contains(&r.title)
+                    && !q.replace(long, "").contains(&r.title)
+            })
+        });
         match direct.as_slice() {
             [] => {}
             [(_, r)] => return self.answer_item(r.key.clone(), q),
@@ -458,13 +557,31 @@ impl Journal {
                 return Some((reply, 0));
             }
         }
-        let act = if q.contains("第一章") || q.contains("第1章") {
-            1
-        } else if q.contains("第二章") || q.contains("第2章") {
-            2
-        } else {
-            0
-        };
+        // Skill sockets and equipment sockets use different currencies. A
+        // Gemcutter's Prism is a currency, never an uncut skill gem.
+        let currency = [
+            ("巧匠石", "巧匠石"),
+            ("装备打孔", "巧匠石"),
+            ("装备加孔", "巧匠石"),
+            ("装备增嵌", "巧匠石"),
+            ("宝石匠的棱镜", "宝石匠的棱镜"),
+            ("宝石匠棱镜", "宝石匠的棱镜"),
+            ("宝石棱镜", "宝石匠的棱镜"),
+            ("完美工匠石", "完美工匠石"),
+            ("高等工匠石", "高等工匠石"),
+            ("低等工匠石", "低等工匠石"),
+            ("工匠石", "工匠石"),
+            ("技能加孔", "工匠石"),
+            ("打孔", "工匠石"),
+        ]
+        .into_iter()
+        .find_map(|(text, term)| q.contains(text).then_some(term));
+        if let Some(term) = currency {
+            let current = (q.contains("这张") || q.contains("这里") || q.contains("本图"))
+                .then(|| self.area.clone());
+            let scope = area.map(|a| a.name.clone()).or(current);
+            return self.reward_query(q, scope.as_deref(), act, Some(term));
+        }
         if ["宝石", "辅助石", "技能石"].iter().any(|s| q.contains(s))
             && (area.is_some()
                 || act != 0
@@ -487,11 +604,18 @@ impl Journal {
                 .atlas
                 .maps
                 .iter()
-                .find(|a| act == 0 && a.name == self.area && !a.ids[0].ends_with("_town"));
+                .find(|a| act == 0 && a.name == self.area && a.kind != "城镇");
             let scope = area.or(current).map(|a| a.name.clone());
-            return self.gem_query(q, scope.as_deref(), act);
+            return self.reward_query(q, scope.as_deref(), act, None);
         }
-        if act != 0 && area.is_none() && (general || q.contains("奖励") || q.contains("天赋")) {
+        if act != 0
+            && area.is_none()
+            && (general
+                || q.contains("奖励")
+                || q.contains("天赋")
+                || q.contains("必拿")
+                || q.contains("永久"))
+        {
             let names = self
                 .atlas
                 .maps
@@ -506,9 +630,15 @@ impl Journal {
                 .collect::<Vec<_>>();
             self.focus.clear();
             self.ambiguous = true;
+            if names.is_empty() {
+                return Some((
+                    format!("第 {act} 章暂无已收录的永久奖励。可查看地图清单中的其他目标。"),
+                    0,
+                ));
+            }
             return Some((
                 format!(
-                    "第 {act} 章可核对{}项。{}。进度以你的勾选为准。",
+                    "第 {act} 章永久奖励可核对{}项。{}。进度以你的勾选为准。",
                     names.len(),
                     names.join("，")
                 ),
@@ -526,7 +656,7 @@ impl Journal {
             self.candidate(t)
                 .and_then(|k| self.item(k))
                 .map(|(a, _)| a)
-                .or_else(|| current.filter(|a| !a.ids[0].ends_with("_town")))
+                .or_else(|| current.filter(|a| a.kind != "城镇"))
         });
         if let Some(a) = area {
             let priority = if q.contains("永久") || q.contains("必拿") {
@@ -561,7 +691,9 @@ impl Journal {
                     format!("{}（{}，{status}）", r.title, r.value)
                 })
                 .collect::<Vec<_>>();
-            let msg = if summary.is_empty() && priority.is_some() {
+            let msg = if a.quiet() {
+                format!("「{}」暂无特别需要留意的内容。{}", a.name, a.tip)
+            } else if summary.is_empty() && priority.is_some() {
                 format!("「{}」暂无这类奖励记录。", a.name)
             } else if summary.is_empty() {
                 format!("「{}」暂无独立奖励记录。{}", a.name, a.tip)

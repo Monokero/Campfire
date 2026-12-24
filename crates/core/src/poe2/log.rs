@@ -162,12 +162,9 @@ impl Decoder {
             });
             match (matched, area(text)) {
                 (Some(g), Some(name)) => {
-                    let safe = matches!(
-                        (g.id.as_str(), name),
-                        ("G1_town", "克里费尔营地")
-                            | ("G2_town", "阿杜拉的商队")
-                            | ("HideoutSummit", "藏身处：众神高原")
-                    );
+                    let (name, safe) = super::ATLAS
+                        .lookup(&g.id, name)
+                        .unwrap_or((name, g.id == "HideoutSummit" && name == "藏身处：众神高原"));
                     Signal::Zone {
                         id: g.id,
                         name: name.into(),

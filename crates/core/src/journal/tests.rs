@@ -41,11 +41,26 @@ fn unique_areas_and_independent_bonuses() {
     let mut ids = HashSet::new();
     let mut names = HashSet::new();
     let mut keys = HashSet::new();
-    let mut gold = [0; 2];
+    let mut gold = vec![0; j.atlas.chapters.len()];
+    for (i, chapter) in j.atlas.chapters.iter().enumerate() {
+        assert_eq!(chapter.act as usize, i + 1);
+        assert!(j.atlas.maps.iter().any(|a| a.act == chapter.act));
+    }
     for a in &j.atlas.maps {
         assert!(names.insert(a.name.clone()) && !a.tip.is_empty() && !a.ids.is_empty());
+        assert!(a.act != 0 && usize::from(a.act) <= gold.len());
+        assert!(!a.quiet || a.quiet(), "unsafe quiet area {}", a.name);
+        for alias in &a.aliases {
+            assert!(!alias.is_empty() && names.insert(alias.clone()));
+        }
         for id in &a.ids {
-            assert!(ids.insert(id))
+            assert!(ids.insert(id));
+            for name in a.names() {
+                assert_eq!(
+                    j.atlas.lookup(id, name),
+                    Some((a.name.as_str(), a.kind == "城镇"))
+                );
+            }
         }
         assert!(a.rewards.is_sorted_by_key(|r| r.priority));
         for r in &a.rewards {
@@ -66,7 +81,7 @@ fn unique_areas_and_independent_bonuses() {
             }
         }
     }
-    assert_eq!(names.len(), 50);
+    assert!(j.atlas.chapters.len() >= 6);
     // Preserve every legacy key, since dropping any of these would make
     // the corresponding user profile unreadable on upgrade.
     for key in [
@@ -81,7 +96,7 @@ fn unique_areas_and_independent_bonuses() {
         assert_eq!(gem.category, "宝石");
         assert_eq!(gem.priority, Priority::Recommended);
     }
-    assert_eq!(gold, [5, 4]);
+    assert_eq!(gold[..2], [5, 4]);
 }
 
 #[test]
@@ -94,6 +109,147 @@ fn historical_or_mismatched_area_never_queues_a_prompt() {
     let s = e.update(State, 15);
     assert_eq!(s.campaign.visited, ["克里费尔营地"]);
     assert!(alerts(&s).is_empty());
+}
+
+#[test]
+fn find_currency_gems_and_campaign_bonuses_by_chapter_or_alias() {
+    let mut e = game();
+    for (q, want) in [
+        ("第三章技能加孔哪里拿", "飞沙沼泽"),
+        ("第3章打孔", "低等工匠石"),
+        ("飞沙沼泽的工匠石", "木篮"),
+        ("熔火宝库装备打孔", "巧匠石"),
+        ("第3章装备加孔", "蛇毒地窟"),
+        ("阿扎卡泥沼十级精魂宝石", "10级未切割的精魂宝石"),
+        ("科佩克之殿十一级宝石", "11级未切割的技能宝石"),
+        ("第四章瓦卡帕努岛的海妖", "冥曲洞窟"),
+        ("蠕动与逝去的额外奖励", "巧匠石"),
+        ("第五章宝石匠的棱镜", "神主庄园"),
+        ("费欧普罗斯贫民窟有什么奖励", "费欧普洛斯贫民窟"),
+        ("第六章有哪些永久奖励", "奥莉安娜之梦"),
+        ("第三章有哪些永久奖励", "阿戈拉特"),
+    ] {
+        let answer = e.update(Say(q.into()), 0);
+        let line = answer.history.last().unwrap();
+        assert_eq!(line.kind, "evidence", "{q}");
+        assert!(line.text.contains(want), "{q} -> {}", line.text);
+    }
+    for chapter in &e.journal.atlas.chapters {
+        let expected = e
+            .journal
+            .atlas
+            .maps
+            .iter()
+            .filter(|a| a.act == chapter.act)
+            .flat_map(|a| &a.rewards)
+            .filter(|r| r.priority == Priority::Permanent)
+            .count();
+        for label in [chapter.label.clone(), format!("第{}章", chapter.act)] {
+            let answer = e.update(Say(format!("{label}永久奖励")), 0);
+            let line = &answer.history.last().unwrap().text;
+            let prefix = if expected == 0 {
+                format!("第 {} 章暂无", chapter.act)
+            } else {
+                format!("第 {} 章永久奖励可核对{expected}项", chapter.act)
+            };
+            assert!(line.contains(&prefix), "{line}");
+        }
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn every_curated_id_and_label_roundtrips_with_the_right_location() {
+    let mut e = game();
+    e.source("watching", 0);
+    for a in &e.journal.atlas.maps {
+        for id in &a.ids {
+            for name in a.names() {
+                visit(&mut e, id, name, 1, true);
+                let s = e.update(State, 1);
+                assert_eq!(s.campaign.area, a.name, "{id} / {name}");
+                assert_eq!(s.sensing.area, a.name);
+                let reason = e.checklist_summary(1000).0;
+                if a.kind == "城镇" {
+                    assert_eq!(reason, "town");
+                } else if a.rewards.is_empty() {
+                    assert_eq!(reason, if a.quiet { "quiet" } else { "unlisted" });
+                    assert_eq!(
+                        e.journal.route_notice().unwrap().1,
+                        if a.quiet {
+                            "这张图暂无特别需要留意的内容"
+                        } else {
+                            "本图暂无单列待办"
+                        }
+                    );
+                } else {
+                    assert!(
+                        matches!(reason, "ready" | "restricted" | "filtered"),
+                        "{name}: {reason}"
+                    );
+                    assert!(e.field_notice(1000, || true).is_none());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn chapter_three_route_keeps_currencies_separate_from_town_reminders() {
+    let mut e = game();
+    e.source("watching", 0);
+    visit(&mut e, "G3_1", "飞沙沼泽", 1, true);
+    assert_eq!(e.checklist_summary(1000), ("ready", 2, 1));
+    let rows = e.checklist(1000).unwrap().rows;
+    assert!(rows[0].label.contains("工匠石"));
+    assert!(rows[1].label.contains("9级"));
+    assert!(e.checklist_click(rows[0].token.clone(), 1100));
+    assert!(e.journal.candidate(1100).is_none());
+    visit(&mut e, "G3_3", "丛林废墟", 2, true);
+    assert_eq!(e.checklist_summary(2000), ("ready", 1, 1));
+    assert!(!e.checklist_click(rows[1].token.clone(), 2100));
+    visit(&mut e, "G3_town", "金字塔营地", 3, true);
+    assert_eq!(e.checklist_summary(3000), ("town", 0, 0));
+    let s = e.update(State, 11);
+    assert_eq!(s.campaign.marks.len(), 1);
+    assert_eq!(s.campaign.marks["marsh-jeweller"], "done");
+    assert!(alerts(&s)[0].contains("丛林废墟"));
+}
+
+#[test]
+fn every_campaign_key_can_be_marked_reopened_and_kept_separate_from_other_slots() {
+    let dir = profile_dir();
+    let mut e = game();
+    e.journal.attach_profiles(&dir);
+    let keys: Vec<_> = e
+        .journal
+        .atlas
+        .maps
+        .iter()
+        .flat_map(|m| &m.rewards)
+        .map(|r| r.key.as_str())
+        .collect();
+    for key in &keys {
+        let rev = e.journal.revision();
+        let s = e.update(Mark(format!("{rev}:{key}:done")), 0);
+        assert_eq!(s.campaign.marks[*key], "done");
+        assert!(!s.campaign.save_error);
+    }
+    let mut reopened = game();
+    reopened.journal.attach_profiles(&dir);
+    assert_eq!(reopened.update(State, 1).campaign.marks.len(), keys.len());
+    assert!(
+        reopened
+            .update(Profile("2".into()), 2)
+            .campaign
+            .marks
+            .is_empty()
+    );
+    let all = reopened.update(Profile("1".into()), 3).campaign.marks;
+    assert!(keys.iter().all(|key| all[*key] == "done"));
+    fs::remove_file(dir.join("poe2-progress-v3.json")).unwrap();
+    fs::remove_dir(dir).unwrap();
 }
 
 #[test]

@@ -75,7 +75,12 @@ fn only_known_live_maps_with_structured_targets_have_rows() {
                 for (row, reward) in view.rows.iter().zip(expected) {
                     assert_eq!(row.priority, reward.priority);
                     assert!(row.label.starts_with(&reward.check));
-                    assert!(!row.done && row.label.chars().count() <= 14);
+                    assert!(
+                        !row.done && row.label.chars().count() <= 14,
+                        "{name} / {label}",
+                        name = a.name,
+                        label = row.label
+                    );
                 }
             }
         }
@@ -177,6 +182,7 @@ fn halani_has_instance_specific_rows_and_separate_hidden_reasons() {
     assert_eq!(e.checklist_summary(5000), ("unrecognized", 0, 0));
     visit(&mut e, "G1_10", "盘根幽穴", 6, true);
     assert_eq!(e.checklist_summary(6000), ("unlisted", 0, 0));
+    assert_eq!(e.field_notice(6000, || true), Some("本图暂无单列待办"));
     visit(&mut e, "G2_3", "哈拉尼之门", 7, true);
     e.journal.configure_checklist(OverlayPriorities {
         recommended: false,
@@ -193,6 +199,94 @@ fn halani_has_instance_specific_rows_and_separate_hidden_reasons() {
     visit(&mut e, "G2_town", "阿杜拉的商队", 13, true);
     assert_eq!(e.checklist_summary(13000), ("town", 0, 0));
     assert!(alerts(&e.update(State, 21)).is_empty());
+}
+
+#[test]
+#[cfg(windows)]
+fn quiet_visit_is_short_speaks_once_and_has_neither_tasks_nor_marks() {
+    let mut e = game();
+    e.source("watching", 0);
+    e.update(Voice(true), 0);
+    visit(&mut e, "G2_12", "无畏战车", 1, true);
+    assert_eq!(e.checklist_summary(1000), ("quiet", 0, 0));
+    assert!(e.checklist(1000).is_none());
+    let line = e.field_notice(1000, || true).unwrap();
+    assert!(line.contains("暂无特别"));
+    assert_eq!(e.speech.take().as_deref(), Some(line));
+    assert_eq!(e.field_notice(4999, || true), Some(line));
+    assert!(e.speech.is_none());
+    assert!(e.field_notice(5000, || true).is_none());
+    visit(&mut e, "G2_12", "无畏战车", 60, true);
+    assert!(e.field_notice(60_000, || true).is_none());
+    e.update(Voice(false), 60);
+    visit(&mut e, "G2_12", "无畏战车", 61, true);
+    assert_eq!(e.field_notice(61_000, || true), Some(line));
+    assert!(e.speech.is_none());
+    assert!(e.field_notice(61_100, || false).is_none());
+    assert!(e.field_notice(61_200, || true).is_none());
+    let s = e.update(State, 62);
+    assert!(s.campaign.marks.is_empty() && s.campaign.next.is_empty() && alerts(&s).is_empty());
+}
+
+#[test]
+#[cfg(windows)]
+fn never_reinterpret_an_empty_or_stale_checklist_as_a_quiet_visit() {
+    for (id, name, live) in [
+        ("G2_12", "无畏战车", false),
+        ("G2_12", "克斯", true),
+        ("UNKNOWN", "无畏战车", true),
+        ("G2_town", "阿杜拉的商队", true),
+        ("G2_3a", "哈拉尼之门", true),
+        ("G2_3", "哈拉尼之门", true),
+        ("G2_4_1", "克斯", true),
+    ] {
+        let mut e = game();
+        e.source("watching", 0);
+        e.update(Mark("queen:done".into()), 0);
+        e.journal.configure_checklist(OverlayPriorities {
+            recommended: false,
+            ..Default::default()
+        });
+        visit(&mut e, "G2_12", "无畏战车", 1, true);
+        visit(&mut e, id, name, 2, live);
+        assert!(e.checklist(2000).is_none());
+        assert!(e.field_notice(2000, || true).is_none(), "{id}");
+    }
+    for action in [
+        Quiet,
+        Mute,
+        Loading,
+        Explore,
+        Town,
+        Reset,
+        Profile("2".into()),
+    ] {
+        let mut e = game();
+        e.source("watching", 0);
+        visit(&mut e, "G2_12", "无畏战车", 1, true);
+        e.update(action, 2);
+        assert!(e.field_notice(2000, || true).is_none());
+    }
+    let mut e = game();
+    e.source("watching", 0);
+    visit(&mut e, "G2_12", "无畏战车", 1, true);
+    assert!(e.field_notice(1000, || false).is_none());
+    assert!(e.field_notice(1100, || true).is_none());
+    visit(&mut e, "G2_12", "无畏战车", 2, true);
+    e.observe(Signal::Travel, true, 2100);
+    assert!(e.field_notice(2100, || true).is_none());
+    visit(&mut e, "G2_12", "无畏战车", 3, true);
+    e.source("paused", 3100);
+    assert!(e.field_notice(3100, || true).is_none());
+    e.source("watching", 4000);
+    let revision = e.journal.revision();
+    e.update(BindProfile(format!("{revision}:虚构一号")), 4);
+    e.observe(Signal::Session, true, 5000);
+    visit(&mut e, "G2_12", "无畏战车", 6, true);
+    assert!(e.journal.locked());
+    let revision = e.journal.revision();
+    e.update(BindProfile(format!("{revision}:虚构一号")), 7);
+    assert!(e.field_notice(7000, || true).is_none());
 }
 
 #[test]

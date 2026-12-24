@@ -1,6 +1,6 @@
 //! Paint in logical pixels into a short-lived memory DC. Repaint on changes
 //! only, so a stationary checklist does not compete with the game for frames.
-use super::{Frame, HEADER, Hit, MapChecklist, Mode, ROW, WIDTH, px};
+use super::{Content, Frame, HEADER, Hit, Mode, ROW, WIDTH, px};
 use crate::journal::Priority;
 use std::ptr;
 use windows_sys::{
@@ -106,14 +106,7 @@ impl Canvas {
             DeleteObject(font);
         }
     }
-    fn panel(
-        &self,
-        frame: Frame,
-        map: &MapChecklist,
-        folded: bool,
-        hover: Option<Hit>,
-        mode: Mode,
-    ) {
+    fn panel(&self, frame: Frame, content: &Content, folded: bool, hover: Option<Hit>, mode: Mode) {
         let bounds = RECT {
             right: frame.width,
             bottom: frame.height,
@@ -121,12 +114,16 @@ impl Canvas {
         };
         self.fill(bounds, PANEL);
         self.rounded(bounds, 8, BORDER, PANEL);
+        let left = match content {
+            Content::Notice(line) => ((WIDTH - 26 - 12 * line.chars().count() as i32) / 2).max(8),
+            Content::Checklist(_) => 8,
+        };
         // SAFETY: LoadIconW returns a shared resource owned by this module.
         unsafe {
             let icon = LoadIconW(GetModuleHandleW(ptr::null()), 32512usize as _);
             DrawIconEx(
                 self.dc,
-                self.p(8),
+                self.p(left),
                 self.p(6),
                 icon,
                 self.p(20),
@@ -136,11 +133,26 @@ impl Canvas {
                 DI_NORMAL,
             );
         }
+        let map = match content {
+            Content::Checklist(map) => map,
+            Content::Notice(text) => {
+                self.label(
+                    self.rect(left + 25, 0, WIDTH - 4, HEADER),
+                    text,
+                    PAPER,
+                    12,
+                    500,
+                    DT_LEFT,
+                );
+                return;
+            }
+        };
         self.label(
             self.rect(33, 0, 136, HEADER),
             &map.area,
             AMBER,
-            14,
+            // Synthetic bold in YaHei UI may add one pixel per CJK glyph.
+            (100 / map.area.chars().count().max(1) as i32 - 1).clamp(10, 14),
             600,
             DT_LEFT,
         );
@@ -246,7 +258,7 @@ impl Canvas {
 pub(super) fn draw(
     dc: HDC,
     frame: Frame,
-    map: &MapChecklist,
+    map: &Content,
     folded: bool,
     hover: Option<Hit>,
     mode: Mode,

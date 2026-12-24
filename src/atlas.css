@@ -311,9 +311,14 @@ dialog.atlas {
   background: var(--glow);
   color: var(--light);
 }
+.chapter-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
 .chapter-tabs button {
-  flex: 1;
-  min-height: 34px;
+  padding: 3px;
+  min-height: 30px;
   font-size: 13px;
 }
 .zone-list,
@@ -335,6 +340,10 @@ dialog.atlas {
   padding: 9px 10px;
   font-size: 13px;
   gap: 9px;
+}
+.zone-list button span {
+  white-space: normal;
+  text-align: left;
 }
 .zone-list button small {
   margin-left: auto;
@@ -461,6 +470,10 @@ dialog.atlas {
 .atlas button.route svg,
 .prereq svg {
   width: 14px;
+}
+.prereq {
+  flex-wrap: wrap;
+  gap: 5px;
 }
 .prereq button {
   padding-inline: 9px;

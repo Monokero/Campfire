@@ -47,11 +47,18 @@ const BOTTOM: i32 = 4;
 const WM_MOUSELEAVE: u32 = 0x02a3;
 const SETTINGS: &str = "checklist-window-v1.json";
 
+#[derive(Clone, PartialEq, Eq)]
+enum Content {
+    Checklist(MapChecklist),
+    Notice(&'static str),
+}
+
 pub struct Overlay {
     worker: thread::JoinHandle<()>,
-    tx: Sender<Option<MapChecklist>>,
+    tx: Sender<Option<Content>>,
     pub clicks: Receiver<ChecklistToken>,
-    last: Option<MapChecklist>,
+    last: Option<Content>,
+    target: Target,
 }
 
 impl Overlay {
@@ -70,6 +77,7 @@ impl Overlay {
             tx,
             clicks,
             last: None,
+            target: Target::new(mode),
         })
     }
 
@@ -77,9 +85,16 @@ impl Overlay {
         !self.worker.is_finished()
     }
 
-    pub fn sync(&mut self, map: Option<MapChecklist>) {
-        if self.last != map {
-            self.last = map;
+    pub fn foreground(&mut self) -> bool {
+        self.available() && self.target.bounds().is_some()
+    }
+
+    pub fn sync(&mut self, map: Option<MapChecklist>, notice: Option<&'static str>) {
+        let content = map
+            .map(Content::Checklist)
+            .or_else(|| notice.map(Content::Notice));
+        if self.last != content {
+            self.last = content;
             let _ = self.tx.send(self.last.clone());
         }
     }
@@ -142,7 +157,7 @@ impl Frame {
         let width = px(WIDTH, dpi);
         let height = px(
             HEADER
-                + if prefs.folded {
+                + if prefs.folded || rows == 0 {
                     0
                 } else {
                     ROW * rows as i32 + BOTTOM
@@ -179,9 +194,9 @@ impl Frame {
 }
 
 struct Panel {
-    rx: Receiver<Option<MapChecklist>>,
+    rx: Receiver<Option<Content>>,
     tx: Sender<ChecklistToken>,
-    map: Option<MapChecklist>,
+    map: Option<Content>,
     target: Target,
     prefs: Preferences,
     frame: Option<Frame>,
@@ -191,7 +206,7 @@ struct Panel {
 }
 
 impl Panel {
-    fn new(rx: Receiver<Option<MapChecklist>>, tx: Sender<ChecklistToken>, mode: Mode) -> Self {
+    fn new(rx: Receiver<Option<Content>>, tx: Sender<ChecklistToken>, mode: Mode) -> Self {
         Self {
             rx,
             tx,
@@ -223,6 +238,21 @@ impl Panel {
         }
         if changed {
             self.cancel(hwnd);
+            self.hover = None;
+            // Click through a layered notice. Only checklist rows and their
+            // title bar should ever intercept the player's mouse.
+            // SAFETY: this is the owned panel window on its UI thread.
+            unsafe {
+                let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                let next = if matches!(self.map, Some(Content::Notice(_))) {
+                    style | WS_EX_TRANSPARENT
+                } else {
+                    style & !WS_EX_TRANSPARENT
+                };
+                if style != next {
+                    SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32);
+                }
+            }
         }
         self.layout(hwnd, changed);
     }
@@ -236,7 +266,10 @@ impl Panel {
                 Frame::fit(
                     work,
                     GetDpiForWindow(hwnd).max(96) as i32,
-                    map.rows.len(),
+                    match map {
+                        Content::Checklist(map) => map.rows.len(),
+                        Content::Notice(_) => 0,
+                    },
                     &self.prefs,
                 )
             });
@@ -309,7 +342,7 @@ impl Panel {
     }
 
     fn mouse(&mut self, hwnd: HWND, msg: u32, keys: WPARAM, pos: LPARAM) {
-        let (Some(frame), Some(map)) = (self.frame, &self.map) else {
+        let (Some(frame), Some(Content::Checklist(map))) = (self.frame, &self.map) else {
             return;
         };
         let pt = POINT {
@@ -402,7 +435,9 @@ impl Panel {
                         self.prefs.save();
                     }
                     Hit::Row(index) => {
-                        if let Some(row) = self.map.as_ref().and_then(|m| m.rows.get(index)) {
+                        if let Some(Content::Checklist(map)) = &self.map
+                            && let Some(row) = map.rows.get(index)
+                        {
                             let _ = self.tx.send(row.token.clone());
                         }
                     }
@@ -556,14 +591,7 @@ mod tests {
     #[test]
     fn expanded_checklist_keeps_every_row_clickable_inside_the_game() {
         use crate::{engine::Adapter, poe2::Poe2};
-        let atlas: serde_json::Value = serde_json::from_str(Poe2.atlas()).unwrap();
-        let max_rows = atlas["maps"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|m| m["rewards"].as_array().unwrap().len())
-            .max()
-            .unwrap();
+        let max_rows = Poe2.atlas().max_rows();
         assert!(max_rows >= 3);
         let work = RECT {
             left: 40,

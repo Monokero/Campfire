@@ -49,7 +49,7 @@ impl Topic {
     }
 }
 pub trait Adapter {
-    fn atlas(&self) -> &'static str;
+    fn atlas(&self) -> &'static crate::journal::Atlas;
     fn name(&self) -> &'static str;
     fn parse(&self, input: &str) -> Option<Action>;
     fn topic(&self, input: &str) -> Option<Topic>;
@@ -85,6 +85,15 @@ const SILENCE: u64 = 15 * 60 * SECOND;
 const COOLDOWN: u64 = 5 * 60 * SECOND;
 const MAX_HISTORY: usize = 60;
 
+/// A one-shot field message. It owns no checklist rows, no progress and no
+/// town reminder. Cooldowns use process time and a bounded atlas key.
+#[cfg(windows)]
+#[derive(Default)]
+struct FieldNotices {
+    pending: Option<(u64, &'static str, &'static str)>,
+    shown: std::collections::HashMap<&'static str, u64>,
+}
+
 pub struct Engine<A> {
     game: A,
     pub journal: crate::journal::Journal,
@@ -99,6 +108,8 @@ pub struct Engine<A> {
     spoken: Vec<u64>,
     quiet_until: u64,
     muted: bool,
+    #[cfg(windows)]
+    notices: FieldNotices,
     reward_sent: bool,
     review_sent: bool,
     town_used: bool,
@@ -145,6 +156,35 @@ impl<A: Adapter> Engine<A> {
             return None;
         }
         self.journal.checklist(now)
+    }
+
+    /// The first foreground check consumes the opportunity to announce a
+    /// visit. Alt-tabbing back, reopening the overlay or unlocking an old
+    /// visit cannot turn a stale event into a new notice.
+    #[cfg(windows)]
+    pub fn field_notice(
+        &mut self,
+        now: u64,
+        active: impl FnOnce() -> bool,
+    ) -> Option<&'static str> {
+        let (entered, area, text) = self.notices.pending?;
+        if now.saturating_sub(entered) >= 4 * SECOND
+            || !self.live_field()
+            || self.muted
+            || self.quiet_until > now.saturating_sub(self.since)
+            || self.journal.locked()
+            || !active()
+        {
+            self.notices.pending = None;
+            return None;
+        }
+        if self.notices.shown.get(area) != Some(&entered) {
+            self.notices.shown.insert(area, entered);
+            if self.voice {
+                self.speech = Some(text.to_owned());
+            }
+        }
+        Some(text)
     }
 
     /// The coaching window for a town arrival expires after 60 seconds, but
@@ -215,6 +255,8 @@ impl<A: Adapter> Engine<A> {
             spoken: vec![],
             quiet_until: 0,
             muted: false,
+            #[cfg(windows)]
+            notices: FieldNotices::default(),
             reward_sent: false,
             review_sent: false,
             town_used: false,
@@ -304,6 +346,10 @@ impl<A: Adapter> Engine<A> {
         self.review_sent = false;
     }
     fn forget_area(&mut self) {
+        #[cfg(windows)]
+        {
+            self.notices.pending = None;
+        }
         self.in_field = false;
         self.sensing.area.clear();
         self.sensing.area_at.clear();
@@ -315,6 +361,8 @@ impl<A: Adapter> Engine<A> {
     /// Discard the previous player's short-lived context. Keep user choices
     /// such as muted, quiet time, model and the global interruption budget.
     fn clear_player(&mut self) {
+        #[cfg(windows)]
+        self.notices.shown.clear();
         self.ollama_history.clear();
         self.journal.reset();
         self.pending = None;
@@ -498,6 +546,24 @@ impl<A: Adapter> Engine<A> {
             } => {
                 self.sensing.area = name.clone();
                 self.journal.visit(&id, &name, safe, live, t);
+                #[cfg(windows)]
+                {
+                    self.notices.pending = None;
+                    if live
+                        && !safe
+                        && !self.muted
+                        && self.quiet_until <= t
+                        && !self.journal.locked()
+                        && let Some((area, text)) = self.journal.route_notice()
+                        && self
+                            .notices
+                            .shown
+                            .get(area)
+                            .is_none_or(|last| now.saturating_sub(*last) >= 60 * SECOND)
+                    {
+                        self.notices.pending = Some((now, area, text));
+                    }
+                }
                 self.sensing.area_level = level;
                 self.sensing.area_at = at;
                 self.sensing.loading = false;
@@ -950,6 +1016,10 @@ impl<A: Adapter> Engine<A> {
             self.last_tick = None;
         }
         if matches!(action, Town | Explore | Loading | Death) {
+            #[cfg(windows)]
+            {
+                self.notices.pending = None;
+            }
             self.journal.invalidate_checklist();
             self.automatic_place = false;
             self.sensing.manual = true;
@@ -1067,6 +1137,10 @@ impl<A: Adapter> Engine<A> {
                 );
             }
             Reset => {
+                #[cfg(windows)]
+                {
+                    self.notices = FieldNotices::default();
+                }
                 self.ollama_history.clear();
                 self.journal.session_boundary();
                 self.journal.reset();

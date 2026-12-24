@@ -114,15 +114,13 @@ impl Journal {
         if !self.checklist.rows.is_empty() {
             return None;
         }
-        let has_targets = self
-            .atlas
-            .maps
-            .iter()
-            .any(|a| a.name == area && !a.rewards.is_empty());
-        Some(if has_targets {
-            "restricted"
-        } else {
+        let area = self.atlas.maps.iter().find(|a| a.name == area)?;
+        Some(if area.quiet() {
+            "quiet"
+        } else if area.rewards.is_empty() {
             "unlisted"
+        } else {
+            "restricted"
         })
     }
 

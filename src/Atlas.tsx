@@ -22,13 +22,16 @@ import { ProfilePicker } from './ProfilePicker'
 import './atlas.css'
 
 type Props = { s: Session; send: (action: Action, value?: string) => void }
-const maps = data.maps
-type Area = (typeof maps)[number]
-type Item = Area['rewards'][number]
+type RecordArea = (typeof data.maps)[number]
+type Item = RecordArea['rewards'][number] & { linked?: string[] }
+type Area = Omit<RecordArea, 'rewards'> & { aliases?: string[]; quiet?: boolean; rewards: Item[] }
+const maps: Area[] = data.maps
+const chapters = data.chapters
 const tracked = ['必拿', '推荐'] as const
 const rewards = maps.flatMap((a) => a.rewards)
 const statuses = { unsure: '待核对', pending: '还没领', done: '已完成', skipped: '跳过' }
 const byKey = (key: string) => maps.find((m) => m.rewards.some((r) => r.key === key))
+const parentOf = (key: string) => rewards.find((item) => item.linked?.includes(key))
 const current = (s: Session) => maps.find((a) => a.name === s.campaign.area)
 const active = (s: Session) => {
   const here = current(s)
@@ -38,7 +41,15 @@ const done = (s: Session, items: Item[]) =>
   items.filter((r) => s.campaign.marks[r.key] === 'done').length
 const label = (s: Session, r: Item) => statuses[s.campaign.marks[r.key] || 'unsure']
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+function searchTerm(text: string) {
+  return normalize(text)
+    .replace(/装备(打孔|加孔|增嵌)/g, '巧匠石')
+    .replace(/技能加孔|(?:技能)?打孔/g, '工匠石')
+    .replace(/宝石匠?棱镜/g, '宝石匠的棱镜')
+}
 function matches(r: Item, query: string) {
+  if (['工匠石', '巧匠石', '宝石匠的棱镜'].some((item) => query.endsWith(item)))
+    return [r.title, r.check, r.value].some((field) => normalize(field).includes(query))
   // Also match common shorthand like “4级宝石” for “4级未切割的技能宝石”.
   const gem = normalize(r.value).replace(/未切割的?/g, '')
   const short = gem.replace(/(技能|辅助|精魂)宝石/g, '宝石')
@@ -130,7 +141,7 @@ export function MapSummary({ s, send, browse }: Props & { browse: () => void }) 
       <div className="zone-card">
         <button className="zone-open" onClick={browse}>
           <span className="row">
-            <b>{zone?.name || '一、二章地图'}</b>
+            <b>{zone?.name || '剧情地图'}</b>
             <ChevronRight />
           </span>
           {!zone?.rewards.length && (zone?.tip || '按区域查看永久奖励与容易错过的支线。')}
@@ -181,11 +192,12 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
   const [selected, select] = useState(initial)
   const c = s.campaign
   const outdated = !s.overlay?.priorities
-  const query = normalize(text)
+  const query = searchTerm(text)
   const visible = maps.filter(
     (a) =>
       (query
-        ? normalize(a.name).includes(query) || normalize(a.tip).includes(query) || a.rewards.some((r) => matches(r, query))
+        ? [a.name, ...(a.aliases ?? [])].some((name) => normalize(name).includes(query)) ||
+          normalize(a.tip).includes(query) || a.rewards.some((r) => matches(r, query))
         : a.act === act) &&
       (filter === '全部' ||
         (filter === '永久' && a.rewards.some((r) => r.type === '永久')) ||
@@ -198,7 +210,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
   const area = visible.includes(selected) ? selected : visible[0]
   const chapterNo = area?.act ?? act
   const items = maps.filter((a) => a.act === chapterNo).flatMap((a) => a.rewards)
-  const entries = query && area
+  const entries: Item[] | undefined = query && area
     ? [...area.rewards].sort((a, b) => Number(matches(b, query)) - Number(matches(a, query)))
     : area?.rewards
   const list = useRef<HTMLDivElement>(null)
@@ -230,7 +242,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
   return (
     <dialog
       className="atlas"
-      aria-label="一、二章地图清单"
+      aria-label="剧情地图清单"
       ref={ref}
       onCancel={close}
       onClick={(e) => {
@@ -252,20 +264,20 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
         <div className="atlas-body">
           <nav aria-label="选择地图">
             <div className="chapter-tabs">
-              {[1, 2].map((n) => (
+              {chapters.map(({ act: n, label }) => (
                 <button
                   key={n}
                   aria-pressed={!query && n === act}
                   onClick={() => go(maps.find((m) => m.act === n)!)}
                 >
-                  {n === 1 ? '第一章' : '第二章'}
+                  {label}
                 </button>
               ))}
             </div>
             <label className="atlas-search">
               <Search />
               <input
-                placeholder="搜两章地图、奖励或首领"
+                placeholder="搜所有章节的地图、奖励或首领"
                 aria-label="搜索地图与奖励"
                 value={text}
                 onChange={(e) => {
@@ -327,7 +339,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
                 <div className="atlas-tip">
                   <BookOpen />
                   <div>
-                    <b>容易错过</b>
+                    <b>{area.quiet ? '这张图暂无特别需要留意的内容' : area.rewards.length ? '容易错过' : '路线提示'}</b>
                     <p>{area.tip}</p>
                   </div>
                 </div>
@@ -338,22 +350,18 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
                       <small data-priority={r.priority}>{r.priority} · {r.type}</small>
                     </div>
                     <strong>{r.value}</strong>
-                    {r.key === 'vows' && (
+                    {r.linked?.length ? (
                       <div className="prereq">
-                        {['kabala', 'sun'].map((k) => (
+                        {r.linked.map((k) => (
                           <button key={k} onClick={() => jump(k)}>
                             {c.marks[k] === 'done' ? <Check /> : <Circle />}
-                            {byKey(k)?.name}的遗物
+                            {r.key === 'vows' ? byKey(k)?.name + '的遗物' : rewards.find((item) => item.key === k)?.title}
                             <ChevronRight />
                           </button>
                         ))}
                       </div>
-                    )}
-                    {(r.key === 'kabala' || r.key === 'sun') && (
-                      <button className="route" onClick={() => jump('vows')}>
-                        查看巨人之谷的最终奖励 <ChevronRight />
-                      </button>
-                    )}
+                    ) : null}
+                    <LinkedReward item={r} jump={jump} />
                     <details className="walkthrough">
                       <summary>查看领取步骤</summary>
                       <p>{r.answer}</p>
@@ -420,5 +428,15 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
         </div>
       </div>
     </dialog>
+  )
+}
+
+function LinkedReward({ item, jump }: { item: Item; jump: (key: string) => void }) {
+  const parent = parentOf(item.key)
+  if (!parent) return null
+  return (
+    <button className="route" onClick={() => jump(parent.key)}>
+      查看{byKey(parent.key)?.name}的最终奖励 <ChevronRight />
+    </button>
   )
 }

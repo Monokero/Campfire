@@ -2,13 +2,20 @@
 pub mod log;
 pub mod watch;
 use crate::engine::{Adapter, Topic};
+use crate::journal::Atlas;
 use campfire_protocol::Action;
+use std::sync::LazyLock;
+
+static ATLAS: LazyLock<Atlas> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../data/poe2-cn.json"))
+        .expect("validated embedded atlas")
+});
 
 pub struct Poe2;
 
 impl Adapter for Poe2 {
-    fn atlas(&self) -> &'static str {
-        include_str!("../../../data/poe2-cn.json")
+    fn atlas(&self) -> &'static Atlas {
+        &ATLAS
     }
     fn name(&self) -> &'static str {
         "流放之路：降临 · 国服"
