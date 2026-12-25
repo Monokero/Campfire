@@ -77,6 +77,30 @@ struct Item {
     category: String,
 }
 
+/// Only curated text, built where an actual coaching line is produced. No
+/// checklist state, user notes or log strings are part of this projection.
+pub struct CoachLine {
+    pub title: String,
+    pub text: String,
+    pub facts: String,
+}
+impl CoachLine {
+    pub fn template(title: &'static str, text: &'static str) -> Self {
+        Self {
+            title: title.into(),
+            text: text.into(),
+            facts: String::new(),
+        }
+    }
+    fn reward(a: &Area, r: &Item, text: String) -> Self {
+        Self {
+            title: format!("{} · {}", a.name, r.title),
+            text,
+            facts: format!("{}。{}。{}", r.check, r.value, r.answer),
+        }
+    }
+}
+
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
     #[serde(rename = "必拿")]
@@ -337,13 +361,14 @@ impl Journal {
             })
             .map(|r| r.key.as_str())
     }
-    pub fn notify(&mut self, t: u64) -> String {
+    pub fn notify(&mut self, t: u64) -> (String, Option<CoachLine>) {
         let key = self
             .candidate(t)
             .expect("candidate rechecked on tick")
             .to_string();
         let (a, r) = self.item(&key).unwrap();
-        let msg = if self.status(&key) == "pending" {
+        let manual = self.status(&key) == "pending";
+        let msg = if manual {
             format!(
                 "你标记了「{}」的{}还没领。现在要核对一下吗？",
                 a.name, r.title
@@ -351,11 +376,12 @@ impl Journal {
         } else {
             format!("刚才经过「{}」。{}", a.name, r.ask)
         };
+        let public = (!manual).then(|| CoachLine::reward(a, r, msg.clone()));
         self.asked.insert(key.clone());
         self.manual.retain(|(k, _)| *k != key);
         self.focus = key;
         self.ambiguous = false;
-        msg
+        (msg, public)
     }
     pub fn snapshot(&self, t: u64) -> Campaign {
         Campaign {
@@ -375,18 +401,22 @@ impl Journal {
             next: self.candidate(t).unwrap_or_default().to_owned(),
         }
     }
-    pub fn clue(&mut self, key: &str, step: u8) -> Option<String> {
+    fn line(&self, key: &str, step: u8) -> Option<CoachLine> {
         let (area, r) = self.item(key)?;
         let msg = match step {
             1 => format!("{} · {}", area.name, r.ask),
             2 => r.hint.clone(),
             _ => format!("{} · {}。{}", area.name, r.value, r.answer),
         };
+        Some(CoachLine::reward(area, r, msg))
+    }
+    pub fn clue(&mut self, key: &str, step: u8) -> Option<CoachLine> {
+        let msg = self.line(key, step)?;
         self.focus = key.into();
         self.ambiguous = false;
         Some(msg)
     }
-    pub fn guide(&mut self, step: u8, t: u64) -> Option<String> {
+    pub fn guide(&mut self, step: u8, t: u64) -> Option<CoachLine> {
         let key = if !self.focus.is_empty() {
             self.focus.clone()
         } else if let Some(k) = self.candidate(t) {
@@ -404,13 +434,14 @@ impl Journal {
         };
         self.clue(&key, step)
     }
-    fn answer_item(&mut self, key: String, q: &str) -> Option<(String, u8)> {
+    fn answer_item(&mut self, key: String, q: &str) -> Option<(String, u8, Option<CoachLine>)> {
         let step = if q.contains("提示") || q.contains("线索") {
             1
         } else {
             3
         };
-        self.clue(&key, step).map(|m| (m, step))
+        self.clue(&key, step)
+            .map(|m| (m.text.clone(), step, Some(m)))
     }
 
     // Look up the actual reward, independently of overlay preferences. In
@@ -421,7 +452,7 @@ impl Journal {
         scope: Option<&str>,
         act: u8,
         currency: Option<&str>,
-    ) -> Option<(String, u8)> {
+    ) -> Option<(String, u8, Option<CoachLine>)> {
         let kind = ["辅助", "技能", "精魂"]
             .into_iter()
             .find(|kind| q.contains(kind));
@@ -471,7 +502,7 @@ impl Journal {
         };
         self.focus.clear();
         self.ambiguous = true;
-        Some((reply, 0))
+        Some((reply, 0, None))
     }
 
     fn describe_matches(matches: &[(&Area, &Item)]) -> String {
@@ -486,7 +517,7 @@ impl Journal {
             list.join("、")
         )
     }
-    pub fn query(&mut self, s: &str, t: u64) -> Option<(String, u8)> {
+    pub fn query(&mut self, s: &str, t: u64) -> Option<(String, u8, Option<CoachLine>)> {
         let compact = s.replace(char::is_whitespace, "");
         let q = compact.trim_end_matches(['？', '?', '。', '！']);
         let general = [
@@ -554,7 +585,7 @@ impl Journal {
                 let reply = Self::describe_matches(&direct);
                 self.focus.clear();
                 self.ambiguous = true;
-                return Some((reply, 0));
+                return Some((reply, 0, None));
             }
         }
         // Skill sockets and equipment sockets use different currencies. A
@@ -634,6 +665,7 @@ impl Journal {
                 return Some((
                     format!("第 {act} 章暂无已收录的永久奖励。可查看地图清单中的其他目标。"),
                     0,
+                    None,
                 ));
             }
             return Some((
@@ -643,6 +675,7 @@ impl Journal {
                     names.join("，")
                 ),
                 0,
+                None,
             ));
         }
         if area.is_none() && !general {
@@ -702,9 +735,22 @@ impl Journal {
             } else {
                 format!("「{}」可以核对{}。{}", a.name, summary.join("、"), a.tip)
             };
+            // The visible summary includes personal progress. Rebuild only
+            // the public map facts, never copy that summary into a prompt.
+            let facts = items
+                .iter()
+                .take(3)
+                .map(|r| format!("{}：{}", r.title, r.value))
+                .collect::<Vec<_>>()
+                .join("。");
+            let public = CoachLine {
+                title: a.name.clone(),
+                text: format!("「{}」{}", a.name, a.tip),
+                facts,
+            };
             self.focus = focus.map_or(String::new(), |r| r.key.clone());
             self.ambiguous = ambiguous;
-            return Some((msg, if self.focus.is_empty() { 0 } else { 1 }));
+            return Some((msg, if self.focus.is_empty() { 0 } else { 1 }, Some(public)));
         }
         let open = self
             .atlas
@@ -728,7 +774,7 @@ impl Journal {
         let count = open.len();
         self.focus = open.first().map_or(String::new(), |r| r.key.clone());
         self.ambiguous = count > 1;
-        Some((reply, if count == 0 { 0 } else { 1 }))
+        Some((reply, if count == 0 { 0 } else { 1 }, None))
     }
 }
 

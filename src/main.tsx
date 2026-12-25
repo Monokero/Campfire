@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { version } from '../package.json'
 import {
-  ArrowUp, Bell, BellOff, BookOpen, Brain, Check, ChevronDown, CircleHelp, Clock3, Flame,
+  ArrowUp, Bell, BellOff, BookOpen, Brain, Check, ChevronDown, CircleHelp, Clock3, Eraser, Flame,
   Footprints, Gift, History, Hourglass, House, Map, MessageCircle, Moon, NotebookPen, PanelLeft,
   PanelRight, Pause, Pencil, Pin, Play, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
   Sparkles, Trash2, Volume2, VolumeX, X,
@@ -172,6 +172,14 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
       setInput('')
     }
   }
+  const cloud = s.deepseek?.enabled ? s.deepseek : null
+  const attached = cloud?.context ? [
+    cloud.contextHint && '「' + cloud.contextHint + '」',
+    cloud.contextTurns ? '最近 ' + cloud.contextTurns + ' 轮问答' : '',
+  ].filter(Boolean).join('和') : ''
+  const cloudTip = cloud?.context
+    ? (attached ? '自由提问会附上' + attached : '开启了连续对话') + '，点击查看设置'
+    : '单轮提问不附历史。点击设置连续对话，接着刚才的攻略提醒聊'
   const log = s.sensing
   const watching = log.status === 'watching'
   const showArea = watching && !log.manual && !!log.area
@@ -215,10 +223,18 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
           <MessageCircle />
           篝火对话
         </h2>
-        {s.deepseek?.enabled ? (
-          <button className="cloud-indicator" onClick={() => open('model')} title="自由提问将发送至 DeepSeek，点击切换">
-            <Brain />DeepSeek · 云端
-          </button>
+        {cloud ? (
+          <div className="cloud-tools">
+            {cloud.context && (attached || s.thinking) && (
+              <IconButton label="清空上下文" tip={s.thinking
+                ? '停止回答并清空上下文，保留聊天记录'
+                : '清空上下文，保留聊天记录和本局进度'}
+                onClick={() => send('clear_context')}><Eraser /></IconButton>
+            )}
+            <button className="cloud-indicator" onClick={() => open('model')} title={cloudTip} aria-haspopup="dialog">
+              <Brain />DeepSeek · {cloud.context ? '连续' : '单轮'}<ChevronDown />
+            </button>
+          </div>
         ) : <span className="tag">
           <BookOpen />
           {topics[s.topic]}
@@ -255,7 +271,10 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
               blockKey(blocked)
               setInput(blocked ? '' : e.target.value)
             }}
-            placeholder={s.deepseek?.enabled ? '自由提问发往 DeepSeek，请勿输入隐私…' : '和篝火说点什么…'}
+            placeholder={!cloud ? '和篝火说点什么…'
+              : attached ? '提问发往 DeepSeek，附上' + attached + '…'
+              : cloud.context === false ? '提问发往 DeepSeek，点「单轮」可开启连续对话…'
+              : '自由提问发往 DeepSeek，请勿输入隐私…'}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()

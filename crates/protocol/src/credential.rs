@@ -8,6 +8,15 @@ pub struct Info {
     pub enabled: bool,
     pub saved: bool,
     pub status: String,
+    // Absence identifies an older background process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<bool>,
+    #[serde(default, rename = "contextSaveError")]
+    pub context_save_error: bool,
+    #[serde(default, rename = "contextTurns")]
+    pub context_turns: usize,
+    #[serde(default, rename = "contextHint")]
+    pub context_hint: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -15,6 +24,8 @@ pub enum Operation {
     Test,
     Enable,
     EnableAuto,
+    EnableContext,
+    EnableAutoContext,
     Delete,
 }
 
@@ -56,6 +67,8 @@ impl Change {
             "test" => Operation::Test,
             "enable" => Operation::Enable,
             "enable_auto" => Operation::EnableAuto,
+            "enable_context" => Operation::EnableContext,
+            "enable_auto_context" => Operation::EnableAutoContext,
             "delete" => Operation::Delete,
             _ => return Err("未知设置。"),
         };

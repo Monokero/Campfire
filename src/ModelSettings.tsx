@@ -37,6 +37,7 @@ export function ModelSettings({ s, close, sync }: Props) {
   const [usageOpen, showUsage] = useState(false)
   // A draft applies to just one provider. Switching tabs does not persist it.
   const [draft, setDraft] = useState<boolean>()
+  const [contextDraft, setContextDraft] = useState<boolean>()
   const automatic = s.modelSettings?.startup === choice
   const auto = draft ?? automatic
   const changed = automatic !== auto
@@ -52,6 +53,10 @@ export function ModelSettings({ s, close, sync }: Props) {
   const empty = !typed && !info?.saved
   const sameOllama = active === 'ollama' && name.trim() === s.model
   const existing = info?.enabled && !typed
+  const context = contextDraft ?? (!typed && !!info?.context)
+  const contextChanged = context !== !!info?.context || !!info?.contextSaveError
+  const enable: KeyOperation = context ? auto ? 'enable_auto_context' : 'enable_context'
+    : auto ? 'enable_auto' : 'enable'
   const newBinding = automatic && (choice === 'deepseek' ? typed : !sameOllama)
   const validModel = /^[a-zA-Z0-9_./:-]{1,80}$/.test(name.trim()) && !/cloud|sk-[a-z0-9_-]{8,}/i.test(name)
   function change() {
@@ -59,8 +64,11 @@ export function ModelSettings({ s, close, sync }: Props) {
     fail('')
     confirm(false)
     const next = !!input.current?.value.trim()
-    // The old key's automatic startup consent does not cover a replacement key.
-    if (typed !== next && automatic) setDraft(next ? false : undefined)
+    // Consent for either setting applies only to the key it was saved with.
+    if (typed !== next && info?.saved) {
+      setDraft(next ? false : undefined)
+      setContextDraft(next ? false : undefined)
+    }
     setTyped(next)
   }
   async function save(operation: KeyOperation | 'startup' | 'model') {
@@ -80,10 +88,11 @@ export function ModelSettings({ s, close, sync }: Props) {
         : await configureDeepSeek(operation, key)
       sync(result)
       report(operation !== 'startup')
-      const activated = (operation === 'enable' || operation === 'enable_auto') && result.deepseek?.enabled
-      if ((operation === 'delete' || activated) && input.current) {
+      const saved = operation.startsWith('enable') && result.deepseek?.enabled && result.deepseek.status === 'saved'
+      if ((operation === 'delete' || saved) && input.current) {
         input.current.value = ''
         setTyped(false)
+        setContextDraft(undefined)
       }
       if (operation === 'delete') setDraft(undefined)
       if (operation === 'test' || result.modelSettings?.saveError) return
@@ -92,7 +101,9 @@ export function ModelSettings({ s, close, sync }: Props) {
         else fail('模型状态已变化，请重新选择并保存。')
       } else if (operation === 'model' && choice === 'ollama' && result.model !== name.trim()) {
         fail('模型名未被接受，请检查 ollama list 中的名称。')
-      } else if (activated || operation === 'model') close()
+      } else if (saved && !result.deepseek?.contextSaveError && !!result.deepseek?.context !== context) {
+        fail('连续对话未生效，请检查后台版本和本机保存权限。')
+      } else if (operation === 'model' || (saved && !result.deepseek?.contextSaveError)) close()
     } catch {
       // IPC diagnostics may include invalid input. Never display or log them.
       fail('设置未送达，请检查后台版本和本机加密权限。')
@@ -131,6 +142,7 @@ export function ModelSettings({ s, close, sync }: Props) {
               choose(id)
               edit(s.model)
               setDraft(undefined)
+              setContextDraft(undefined)
               confirm(false)
               fail('')
               setTyped(false)
@@ -179,7 +191,7 @@ export function ModelSettings({ s, close, sync }: Props) {
         <section className="cloud-settings" aria-label="DeepSeek 设置">
           <div>
             <strong>DeepSeek Flash · 按量计费</strong>
-            <p>本地规则优先。自由问答向 DeepSeek 发送本次提问、游戏名、已确认的地图名和同区近 8 分钟阵亡数。不附历史对话、档案或日志，请勿输入个人信息。</p>
+            <p>本地规则优先。自由提问会发给 DeepSeek，附游戏名、已确认的地图名和同区近 8 分钟阵亡数。不附档案或日志。请勿输入个人信息。</p>
           </div>
           <label>API Key{info.saved && ' · 已在本机加密保存'}
             <input key="deepseek" type="password" ref={input} aria-label="DeepSeek API Key"
@@ -191,6 +203,25 @@ export function ModelSettings({ s, close, sync }: Props) {
             {(confirmDelete && '删除后会停用 DeepSeek 并关闭其自动启用，不会撤销平台密钥。') ||
               (showResult && notices[info.status]) || '测试只查询模型列表。密钥由当前 Windows 账户加密保存。'}
           </p>
+          {info.context === undefined ? (
+            <p className="warning">当前仅支持单轮提问。请从托盘完全退出旧版，再打开新版使用连续对话。</p>
+          ) : (
+            <div className="model-startup">
+              <label>
+                <input type="checkbox" aria-label="连续对话" aria-describedby="context-scope" checked={context}
+                  disabled={pending || testing} onChange={(e) => setContextDraft(e.target.checked)} />
+                连续对话
+                <span className={contextChanged || (typed && context) ? 'unsaved' : ''}>
+                  {contextChanged || (typed && context) ? '待保存' : context ? '已保存' : '已关闭'}
+                </span>
+              </label>
+              <p id="context-scope">可接着刚才的提醒聊。提问时附最近一条相关攻略提示及奖励资料、开启后最多 3 轮问答和当时的地图。10 分钟无互动或重启后清空。</p>
+              <p>{context ? '同一密钥记住此选择。可在聊天栏清空上下文。'
+                : info.context && !typed ? '保存后清空上下文，后续只发本次提问。'
+                : '单轮提问不附提醒或历史问答。'}</p>
+              {info.contextSaveError && <p className="warning" role="alert">偏好保存失败，当前仅用单轮。请检查目录权限并重试。</p>}
+            </div>
+          )}
           {startupControl}
           <div className="buttons">
             {info.saved && <button className="forget-key" disabled={pending}
@@ -198,9 +229,9 @@ export function ModelSettings({ s, close, sync }: Props) {
               {confirmDelete ? '确认删除' : '删除密钥'}
             </button>}
             <button disabled={pending || testing || empty} onClick={() => save('test')}>测试连接</button>
-            <button className="primary" disabled={pending || testing || empty || (existing && !changed && !saveError)}
-              onClick={() => save(existing ? 'startup' : auto ? 'enable_auto' : 'enable')}>
-              {existing ? changed || saveError ? '保存设置' : '已启用'
+            <button className="primary" disabled={pending || testing || empty || (existing && !contextChanged && !changed && !saveError)}
+              onClick={() => save(existing && !contextChanged ? 'startup' : enable)}>
+              {existing ? contextChanged || changed || saveError ? '保存设置' : '已启用'
                 : typed || !info.saved ? info.saved ? '替换并启用' : '保存并启用' : '启用'}
             </button>
           </div>

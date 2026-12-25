@@ -132,7 +132,7 @@ fn serve(inherit: bool) -> io::Result<()> {
                     }
                     #[cfg(windows)]
                     updates.handle(&mut action);
-                    if !matches!(action, Action::State) {
+                    if !matches!(action, Action::State | Action::ClearContext) {
                         speaker.stop();
                     }
                     if matches!(action, Action::Voice(true)) && !speaker.enable() {

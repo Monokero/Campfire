@@ -69,6 +69,7 @@ pub enum Action {
     ModelAuto(String),
     ModelStartup(model::Startup),
     Deepseek(credential::Change),
+    ClearContext,
     Reset,
     Stop,
     Say(String),

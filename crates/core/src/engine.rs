@@ -1,4 +1,4 @@
-use crate::journal::Recognition;
+use crate::journal::{CoachLine, Recognition};
 use crate::model::{
     startup::Preferences,
     usage::{Answer as ModelAnswer, Ledger, Provider},
@@ -366,7 +366,7 @@ impl<A: Adapter> Engine<A> {
         self.ollama_history.clear();
         self.journal.reset();
         self.pending = None;
-        self.cloud.cancel_chat();
+        self.cloud.clear_context();
         self.speech = None;
         self.note.clear();
         self.location = Place::Unknown;
@@ -423,7 +423,7 @@ impl<A: Adapter> Engine<A> {
         let changed = !self.sensing.status.is_empty();
         let reset = changed && !self.journal.name().is_empty();
         if changed {
-            self.cloud.cancel_chat();
+            self.cloud.clear_context();
             self.journal.session_boundary();
             if reset {
                 self.clear_player();
@@ -489,6 +489,11 @@ impl<A: Adapter> Engine<A> {
             self.speech = None;
             if self.pending.take().is_some() | self.cloud.cancel_chat() {
                 self.mark(t, "区域已变，忽略上次模型回答");
+            }
+            if matches!(signal, Session | Uncertain) {
+                self.cloud.clear_context();
+            } else {
+                self.cloud.dialogue.discard_unanswered();
             }
             self.location = Place::Unknown;
             self.automatic_place = true;
@@ -792,7 +797,7 @@ impl<A: Adapter> Engine<A> {
         matches!(self.location, Place::Town(_)) && self.decision(now - self.since).2 == Some(0)
     }
     pub fn tick_ms(&mut self, now: u64) {
-        if let Some(reply) = self.cloud.poll() {
+        if let Some(reply) = self.cloud.poll(now - self.since) {
             self.ledger.record(Provider::Deepseek, &reply);
             record(&mut self.history, now - self.since, "coach", &reply.text);
         }
@@ -835,6 +840,7 @@ impl<A: Adapter> Engine<A> {
         if left != Some(0) {
             return;
         }
+        self.cloud.dialogue.discard_unanswered();
         let (msg, origin) = match self.choose(t).unwrap() {
             Candidate::Note => (
                 format!(
@@ -852,18 +858,18 @@ impl<A: Adapter> Engine<A> {
             }
             Candidate::Review => {
                 self.review_sent = true;
-                (
-                    "刚才这里记了几次阵亡。要一起看看死亡回放吗？".into(),
-                    "同区 8 分钟内至少 3 次阵亡",
-                )
+                let text = "刚才这里记了几次阵亡。要一起看看死亡回放吗？";
+                self.coach_line(CoachLine::template("阵亡复盘", text), t);
+                (text.into(), "同区 8 分钟内至少 3 次阵亡")
             }
             Candidate::Map => {
                 self.topic = Topic::Reward;
                 self.level = 1;
-                (
-                    self.journal.notify(t),
-                    "按地图清单核对一次 · 领取状态由你确认",
-                )
+                let (text, public) = self.journal.notify(t);
+                if let Some(line) = public {
+                    self.coach_line(line, t);
+                }
+                (text, "按地图清单核对一次 · 领取状态由你确认")
             }
         };
         record(&mut self.history, t, "alert", &msg);
@@ -875,19 +881,26 @@ impl<A: Adapter> Engine<A> {
         self.town_used = true;
     }
 
+    fn coach_line(&mut self, line: CoachLine, t: u64) {
+        if self.model.is_empty() {
+            self.cloud.dialogue.coach(line, t);
+        }
+    }
     fn guide(&mut self, t: u64, level: u8) {
         self.level = level;
         if self.topic == Topic::Reward
             && (self.reward == Reward::Unsure || !self.journal.focus.is_empty())
             && let Some(line) = self.journal.guide(level, t)
         {
-            record(&mut self.history, t, "evidence", &line);
+            record(&mut self.history, t, "evidence", &line.text);
+            self.coach_line(line, t);
             return;
         }
         let line = self
             .game
             .teach(self.topic, level, self.reward == Reward::Done);
         record(&mut self.history, t, "coach", line);
+        self.coach_line(CoachLine::template("攻略提示", line), t);
     }
     #[cfg(test)]
     pub fn update(&mut self, action: Action, seconds: u64) -> Snapshot {
@@ -896,7 +909,7 @@ impl<A: Adapter> Engine<A> {
     pub fn update_ms(&mut self, action: Action, now: u64) -> Snapshot {
         use Action::*;
         let mut t = now - self.since;
-        if !matches!(action, State | Voice(_) | ModelStartup(_)) {
+        if !matches!(action, State | Voice(_) | ModelStartup(_) | ClearContext) {
             self.speech = None;
             if self.pending.take().is_some() | self.cloud.cancel_chat() {
                 self.mark(t, "场景或请求已变，忽略上次模型回答");
@@ -956,18 +969,27 @@ impl<A: Adapter> Engine<A> {
             } else if let Some(reply) = self.recall(&input) {
                 record(&mut self.history, t, "evidence", &reply);
                 State
-            } else if let Some((reply, progress)) = self.journal.query(&input, t) {
+            } else if let Some((reply, progress, public)) = self.journal.query(&input, t) {
                 self.topic = Topic::Reward;
                 self.level = progress;
                 record(&mut self.history, t, "evidence", &reply);
+                self.cloud.dialogue.discard_guide();
+                if let Some(line) = public {
+                    self.coach_line(line, t);
+                }
                 State
             } else if self.cloud.enabled {
                 if let Some(topic) = self.game.topic(&input) {
                     self.topic = topic;
                 }
                 self.level = 1;
-                let area = self
-                    .live_field()
+                let town = self.automatic_place
+                    && !self.in_field
+                    && self.sensing.status == "watching"
+                    && !self.sensing.loading
+                    && !self.sensing.manual
+                    && !self.sensing.historical;
+                let area = (self.live_field() || town)
                     .then(|| self.journal.verified_area())
                     .flatten();
                 let deaths = self
@@ -975,7 +997,8 @@ impl<A: Adapter> Engine<A> {
                     .iter()
                     .filter(|&&d| t.saturating_sub(d) < DEATH_WINDOW)
                     .count();
-                self.cloud.ask(&input, self.game.name(), area, deaths);
+                self.cloud
+                    .ask(&input, self.game.name(), area, town, deaths, t);
                 State
             } else if !self.model.is_empty() {
                 if let Some(topic) = self.game.topic(&input) {
@@ -1016,6 +1039,7 @@ impl<A: Adapter> Engine<A> {
             self.last_tick = None;
         }
         if matches!(action, Town | Explore | Loading | Death) {
+            self.cloud.dialogue.discard_unanswered();
             #[cfg(windows)]
             {
                 self.notices.pending = None;
@@ -1033,6 +1057,7 @@ impl<A: Adapter> Engine<A> {
                 if let Some((key, status)) = self.journal.scoped_mark(&value)
                     && let Some(text) = self.journal.mark(key, status, t)
                 {
+                    self.cloud.dialogue.discard_unanswered();
                     self.mark(t, &text);
                     if typed {
                         record(&mut self.history, t, "evidence", &text)
@@ -1042,10 +1067,11 @@ impl<A: Adapter> Engine<A> {
                 }
             }
             Clue(key) => {
-                if let Some(text) = self.journal.clue(&key, 1) {
+                if let Some(line) = self.journal.clue(&key, 1) {
                     self.topic = Topic::Reward;
                     self.level = 1;
-                    record(&mut self.history, t, "evidence", &text);
+                    record(&mut self.history, t, "evidence", &line.text);
+                    self.coach_line(line, t);
                 }
             }
             Profile(slot) => {
@@ -1092,9 +1118,13 @@ impl<A: Adapter> Engine<A> {
                     self.speech = None;
                 }
             }
+            ClearContext => self.cloud.clear_context(),
             Deepseek(change) => {
-                let auto = matches!(change.operation, Operation::EnableAuto);
-                if matches!(change.operation, Operation::Enable | Operation::EnableAuto)
+                let auto = matches!(
+                    change.operation,
+                    Operation::EnableAuto | Operation::EnableAutoContext
+                );
+                if !matches!(change.operation, Operation::Delete | Operation::Test)
                     || (matches!(change.operation, Operation::Delete)
                         && self.preferences.info.startup != Startup::Ollama)
                 {
@@ -1137,6 +1167,7 @@ impl<A: Adapter> Engine<A> {
                 );
             }
             Reset => {
+                self.cloud.clear_context();
                 #[cfg(windows)]
                 {
                     self.notices = FieldNotices::default();

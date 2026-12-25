@@ -6,7 +6,9 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+mod context;
 mod transport;
+use context::Conversation;
 use transport::Request;
 
 pub const MODEL: &str = "deepseek-flash";
@@ -21,6 +23,9 @@ pub struct Cloud {
     testing_saved: bool,
     active: Option<[u8; 32]>,
     chat: Option<Request>,
+    context: bool,
+    context_error: bool,
+    pub dialogue: Conversation,
 }
 
 impl Cloud {
@@ -28,25 +33,83 @@ impl Cloud {
         let file = dir.join("deepseek.dpapi");
         self.saved = file.exists();
         self.file = Some(file);
+        if let Some(path) = self.consent_file()
+            && path.exists()
+        {
+            self.context = !path.with_extension("blocked").exists()
+                && self.read().ok().is_some_and(|data| {
+                    fs::metadata(&path).is_ok_and(|m| m.len() == 32)
+                        && fs::read(&path).is_ok_and(|id| id == Sha256::digest(&data).as_slice())
+                });
+        }
         self.status = "idle";
+    }
+    // A separate opt-in for this exact DPAPI ciphertext. No key, history or
+    // permission to enable a provider on the next launch is stored here.
+    fn consent_file(&self) -> Option<PathBuf> {
+        Some(
+            self.file
+                .as_ref()?
+                .with_file_name("deepseek-context-v1.bin"),
+        )
+    }
+    fn set_context(&mut self, on: bool) {
+        self.context = false;
+        self.context_error = false;
+        let Some(path) = self.consent_file() else {
+            return;
+        };
+        let blocked = path.with_extension("blocked");
+        let remove = |file: &Path| match fs::remove_file(file) {
+            Ok(()) => true,
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        if !on && !remove(&path) {
+            self.context_error = true;
+            let _ = fs::write(blocked, b"off");
+            return;
+        }
+        if !remove(&blocked)
+            || (on
+                && !self
+                    .active
+                    .is_some_and(|binding| fs::write(&path, binding).is_ok()))
+        {
+            self.context_error = true;
+            return;
+        }
+        self.context = on;
     }
     pub fn info(&self) -> Info {
         Info {
             saved: self.saved,
             enabled: self.enabled,
             status: self.status.into(),
+            context: Some(self.context),
+            context_save_error: self.context_error,
+            context_turns: self.dialogue.len(),
+            context_hint: if self.enabled && self.context {
+                self.dialogue.label()
+            } else {
+                String::new()
+            },
         }
     }
     pub fn thinking(&self) -> bool {
         self.chat.is_some()
     }
     pub fn cancel_chat(&mut self) -> bool {
+        self.dialogue.cancel();
         self.chat.take().is_some()
+    }
+    pub fn clear_context(&mut self) {
+        self.cancel_chat();
+        self.dialogue = Conversation::default();
     }
     pub fn disable(&mut self) {
         self.enabled = false;
         self.active = None;
-        self.cancel_chat();
+        self.clear_context();
         self.test = None;
         self.status = "idle";
     }
@@ -104,11 +167,29 @@ impl Cloud {
         self.cancel_chat();
         self.testing_saved =
             matches!(change.operation, Operation::Test) && change.sealed.is_empty();
+        let context = matches!(
+            change.operation,
+            Operation::EnableContext | Operation::EnableAutoContext
+        );
+        let replace = self.saved && !change.sealed.is_empty();
+        let preserve = context && !replace && (!self.enabled || !self.context);
+        let public = preserve.then(|| std::mem::take(&mut self.dialogue));
         if !matches!(change.operation, Operation::Test) {
             // A failed replacement must never silently keep sending under the old key.
             self.disable();
+            if matches!(change.operation, Operation::Delete) || replace {
+                self.set_context(false);
+            }
         }
         self.status = self.apply(change).unwrap_or_else(|status| status);
+        if self.status == "saved" {
+            self.set_context(context);
+            if self.context
+                && let Some(public) = public
+            {
+                self.dialogue = public;
+            }
+        }
         if self.testing_saved && matches!(self.status, "storage" | "missing") {
             let status = self.status;
             self.disable();
@@ -127,7 +208,10 @@ impl Cloud {
                 self.saved = false;
                 Ok("removed")
             }
-            Operation::Enable | Operation::EnableAuto => {
+            Operation::Enable
+            | Operation::EnableAuto
+            | Operation::EnableContext
+            | Operation::EnableAutoContext => {
                 self.load(&change.sealed)?;
                 if !change.sealed.is_empty() {
                     self.store(&change.sealed)?;
@@ -142,10 +226,30 @@ impl Cloud {
             }
         }
     }
-    pub fn ask(&mut self, input: &str, game: &str, area: Option<&str>, deaths: usize) {
+    pub fn ask(
+        &mut self,
+        input: &str,
+        game: &str,
+        area: Option<&str>,
+        town: bool,
+        deaths: usize,
+        t: u64,
+    ) {
+        if self.context {
+            self.dialogue.start(input, area, t);
+        } else {
+            self.dialogue.discard_guide();
+        }
         self.chat = Some(
             match self.load(&[]).and_then(|key| {
-                let payload = prompt(input, game, area, deaths);
+                let payload = prompt(
+                    input,
+                    game,
+                    area,
+                    town,
+                    deaths,
+                    self.context.then_some(&self.dialogue),
+                );
                 Request::start(key, Some(payload))
             }) {
                 Ok(job) => job,
@@ -153,7 +257,8 @@ impl Cloud {
             },
         );
     }
-    pub fn poll(&mut self) -> Option<Answer> {
+    pub fn poll(&mut self, t: u64) -> Option<Answer> {
+        self.dialogue.expire(t);
         if let Some(result) = self.test.as_mut().and_then(Request::poll) {
             self.test = None;
             if self.testing_saved && matches!(result.result, Err("invalid" | "balance")) {
@@ -192,20 +297,46 @@ impl Cloud {
                 format!("DeepSeek {reason}已切回本地引导，可在模型设置中重新启用。")
             }
         };
+        if matches!(outcome, Outcome::Success) {
+            self.dialogue.complete(&text, t);
+        } else {
+            self.dialogue.cancel();
+        }
         Some(Answer::new(text, outcome, result.tokens))
     }
 }
 
 // An allowlist of arguments, deliberately no Session, Snapshot, Entry or log line.
-fn prompt(input: &str, game: &str, area: Option<&str>, deaths: usize) -> String {
-    let area = area.map(|a| format!("当前地图是{a}。")).unwrap_or_default();
+fn prompt(
+    input: &str,
+    game: &str,
+    area: Option<&str>,
+    town: bool,
+    deaths: usize,
+    dialogue: Option<&Conversation>,
+) -> String {
+    let area = match (area, town) {
+        (Some(area), true) if dialogue.is_some() => {
+            format!("当前在城镇「{area}」，阵亡次数指回城前的区域。")
+        }
+        (Some(area), false) => format!("当前地图是{area}。"),
+        _ => String::new(),
+    };
+    let system = format!(
+        "你是篝火，陪玩家玩{game}。{area}同区最近8分钟记录了{deaths}次阵亡。用简短中文回答，默认先给一条可验证的线索，需要时问一个问题，明确要答案时直说。你看不到画面、角色、背包和日志，不知道的就说明，不声称已操作游戏。"
+    );
+    let messages = match dialogue {
+        Some(d) => d.messages(system, input),
+        None => vec![
+            serde_json::json!({"role":"system","content":system}),
+            serde_json::json!({"role":"user","content":input}),
+        ],
+    };
     serde_json::json!({
         "model": MODEL, "thinking": {"type":"disabled"}, "stream":false, "max_tokens":320,
-        "messages":[
-            {"role":"system","content":format!("你是篝火，陪玩家玩{game}。{area}同区最近8分钟记录了{deaths}次阵亡。用简短中文回答，默认先给一条可验证的线索，需要时问一个问题，明确要答案时直说。你看不到画面、角色、背包和日志，不知道的就说明，不声称已操作游戏。")},
-            {"role":"user","content":input}
-        ]
-    }).to_string()
+        "messages":messages
+    })
+    .to_string()
 }
 
 #[cfg(test)]

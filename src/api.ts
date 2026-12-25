@@ -23,6 +23,7 @@ export type Action =
   | 'stop'
   | 'note'
   | 'say'
+  | 'clear_context'
   | 'voice'
   | 'watch'
   | 'overlay'
@@ -54,7 +55,15 @@ export type Line = { at: number; kind: 'coach' | 'user' | 'alert' | 'event' | 'e
 export type PriorityPrefs = { recommended: boolean; optional: boolean; exploration: boolean }
 export type Character = { name: string; class: string; level: number }
 export type Session = {
-  deepseek?: { enabled: boolean; saved: boolean; status: string } | null
+  deepseek?: {
+    enabled: boolean
+    saved: boolean
+    status: string
+    context?: boolean
+    contextTurns?: number
+    contextHint?: string
+    contextSaveError?: boolean
+  } | null
   modelSettings?: { startup: Provider | 'off'; saveError: boolean } | null
   usage?: Usage | null
   update?: string
@@ -117,7 +126,7 @@ export type Session = {
 }
 export const oldCoreHint = '请从托盘完全退出旧版篝火，再打开新版以启用分类和勾选。'
 export const attach = () => invoke<Session>('attach')
-export type KeyOperation = 'test' | 'enable' | 'enable_auto' | 'delete'
+export type KeyOperation = 'test' | 'enable' | 'enable_auto' | 'enable_context' | 'enable_auto_context' | 'delete'
 export const configureDeepSeek = (operation: KeyOperation, key: string) =>
   invoke<Session>('deepseek', { operation, key })
 export const dispatch = (type: Action, value?: string) =>
