@@ -26,7 +26,7 @@ fn game_name(name: &str) -> bool {
     .any(|exe| name.eq_ignore_ascii_case(exe))
 }
 
-fn is_game(pid: u32) -> bool {
+pub(crate) fn is_game(pid: u32) -> bool {
     // SAFETY: reserve the entire SDK structure, including its size field.
     // No game handle, injected code, or game memory is involved.
     unsafe {

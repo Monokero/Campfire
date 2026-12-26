@@ -24,6 +24,7 @@ async function testLegacySlots() {
     const initial = test.status().campaign
     assert.equal(initial.profile, 2)
     assert.equal(initial.autoCheck, false)
+    assert.equal(initial.explicitCreation, false, 'Legacy slots allow new characters until a named profile is deleted')
     assert.deepEqual(initial.marks, legacy.slots[1])
     assert(!fs.existsSync(v3), 'Reading an old profile should not write a save')
     test.area('G1_11', '猎场')
@@ -31,7 +32,9 @@ async function testLegacySlots() {
     assert.equal(test.status().overlay.pending, 2, 'The previously checked crow stays checked')
     test.dispatch({ type: 'mark', value: 'hunting-ritual:done' })
     legacy.slots[1]['hunting-ritual'] = 'done'
-    assert.deepEqual(JSON.parse(fs.readFileSync(v3, 'utf8')), { ...legacy, auto_switch: true, people: {} })
+    assert.deepEqual(JSON.parse(fs.readFileSync(v3, 'utf8')), {
+      ...legacy, auto_switch: true, people: {}, explicit_creation: false,
+    })
     assert.deepEqual(select(3).marks, legacy.slots[2])
     assert.deepEqual(select(1).marks, legacy.slots[0])
     assert.deepEqual(select(2).marks, legacy.slots[1])
@@ -39,6 +42,7 @@ async function testLegacySlots() {
     await test.start()
     assert.deepEqual(test.status().campaign.marks, legacy.slots[1])
     assert.equal(test.status().campaign.autoCheck, false)
+    assert.equal(test.status().campaign.explicitCreation, false, 'Migration alone must not disable automatic creation')
     assert.equal(fs.readFileSync(v1, 'utf8'), original)
     assert.equal(fs.statSync(v1).mtimeMs, modified)
     console.log('PASS: read-only legacy migration, all three slots preserved, v3 preferred after restart')

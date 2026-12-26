@@ -22,6 +22,13 @@
 .profile-entry [data-mode='matched'] { color: var(--green); }
 .profile-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px; min-width: 0; }
 .profile-form label { display: grid; gap: 7px; color: var(--muted); font-size: 13px; }
+.profile-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: end; }
+.profile-choice .icon-button { margin-bottom: 3px; }
+.profile-choice .icon-button:hover:enabled, .profile-form .profile-danger {
+  color: #ffb5a0;
+  background: #3e2621;
+  border-color: #874437;
+}
 .profile-form select {
   width: 100%;
   min-width: 0;

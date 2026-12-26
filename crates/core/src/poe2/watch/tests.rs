@@ -365,6 +365,7 @@ fn tail_reconnects_without_replaying_even_on_same_length_rewrite() {
         uptime()
     ));
     let mut w = Watcher {
+        startup: true,
         path: path.clone(),
         cursor: None,
         next: 0,

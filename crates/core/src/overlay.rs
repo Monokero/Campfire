@@ -4,6 +4,7 @@ mod access;
 mod paint;
 mod target;
 pub use access::Controls;
+pub(crate) use target::is_game;
 
 use crate::journal::{ChecklistToken, MapChecklist};
 use serde::{Deserialize, Serialize};

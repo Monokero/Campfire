@@ -194,6 +194,7 @@ fn serve(inherit: bool) -> io::Result<()> {
             speaker.say(&line);
         }
     }
+    engine.journal.finish_login();
     speaker.stop();
     #[cfg(windows)]
     drop(panel);

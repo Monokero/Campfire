@@ -1080,6 +1080,15 @@ impl<A: Adapter> Engine<A> {
                     self.mark(t, &text);
                 }
             }
+            DeleteProfile(input) => {
+                if let Some(current) = self.journal.delete_profile(&input) {
+                    if current {
+                        self.clear_player();
+                    }
+                    self.mark(t, "已删除本机档案");
+                }
+            }
+            AllowProfileCreation(revision) => self.journal.allow_creation(&revision),
             BindProfile(input) => {
                 if let Some(message) = self.journal.bind(&input) {
                     // bind() is revision-checked and never selects another

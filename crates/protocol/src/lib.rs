@@ -62,6 +62,8 @@ pub enum Action {
     Mark(String),
     Clue(String),
     Profile(String),
+    DeleteProfile(String),
+    AllowProfileCreation(String),
     BindProfile(String),
     AutoSwitch(bool),
     AutoCheck(bool),
@@ -124,6 +126,8 @@ pub struct Character {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Profile {
     pub id: u16,
+    #[serde(default)]
+    pub marks: usize,
     #[serde(flatten)]
     pub character: Character,
 }
@@ -136,6 +140,10 @@ pub struct Campaign {
     pub candidates: Vec<Character>,
     pub auto_switch: bool,
     pub identity: String,
+    pub identity_source: String,
+    pub can_delete: bool,
+    pub delete_error: bool,
+    pub explicit_creation: bool,
     pub revision: u32,
     pub locked: bool,
     pub auto_check: bool,

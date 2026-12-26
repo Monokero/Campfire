@@ -32,6 +32,8 @@ export type Action =
   | 'clue'
   | 'mark'
   | 'profile'
+  | 'delete_profile'
+  | 'allow_profile_creation'
   | 'auto_switch'
   | 'bind_profile'
   | 'auto_check'
@@ -78,10 +80,14 @@ export type Session = {
   } | null
   campaign: {
     profile: number
-    profiles?: (Character & { id: number })[]
+    profiles?: (Character & { id: number; marks?: number })[]
     candidates?: Character[]
     autoSwitch: boolean
     identity: 'manual' | 'waiting' | 'matched'
+    identitySource?: string
+    canDelete?: boolean
+    deleteError?: boolean
+    explicitCreation?: boolean
     revision: number
     locked: boolean
     autoCheck: boolean

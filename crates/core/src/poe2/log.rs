@@ -29,6 +29,7 @@ struct Row<'a> {
     tick: u64,
     at: &'a str,
     debug: bool,
+    other: bool,
     text: &'a str,
 }
 
@@ -50,18 +51,37 @@ fn row(line: &str) -> Option<Row<'_>> {
     if hash.is_empty() || hash.len() > 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    let debug = match parts.next()? {
-        "[INFO" => false,
-        "[DEBUG" => true,
-        _ => return None,
-    };
+    let kind = parts.next()?.strip_prefix('[')?;
+    if kind.is_empty() || !kind.bytes().all(|c| c.is_ascii_uppercase()) {
+        return None;
+    }
     let (pid, text) = parts.next()?.strip_prefix("Client ")?.split_once("] ")?;
     Some(Row {
         pid: pid.parse().ok()?,
         at,
         tick,
-        debug,
+        debug: kind == "DEBUG",
+        other: !matches!(kind, "DEBUG" | "INFO"),
         text,
+    })
+}
+
+/// Parse only the client header and a login boundary, never any message text.
+pub(super) fn header(line: &str) -> Option<(u32, u64, &str, bool)> {
+    let r = row(line)?;
+    Some((
+        r.pid,
+        r.tick,
+        r.at,
+        !r.other && !r.debug && r.text.starts_with("Connected to "),
+    ))
+}
+
+pub(super) fn channel(line: &str) -> bool {
+    row(line).is_some_and(|r| {
+        !r.other
+            && !r.debug
+            && (r.text.starts_with(": 当前聊天频道：") || r.text.starts_with(": 当前交易频道："))
     })
 }
 
@@ -109,8 +129,12 @@ impl Decoder {
             at,
             tick,
             debug,
+            other: false,
             text,
-        } = row(line)?;
+        } = row(line)?
+        else {
+            return None;
+        };
         // CN client ticks are Windows uptime in ms. Both halves of a death
         // pair must be new, complete and timely. A stale half cannot prime it.
         let live =

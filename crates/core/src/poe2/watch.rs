@@ -1,4 +1,6 @@
 //! Read-only tail. Reopening each poll respects client rotation and avoids a permanent game-file handle.
+#[cfg(windows)]
+mod resume;
 use super::{Poe2, log::Decoder};
 use crate::engine::Engine;
 use std::{
@@ -53,6 +55,7 @@ fn uptime() -> u64 {
 
 #[derive(Default)]
 struct Cursor {
+    check_login: bool,
     offset: u64,
     created: Option<SystemTime>,
     anchor: u64,
@@ -98,10 +101,12 @@ impl Cursor {
                     .decoder
                     .parse(s.trim_end_matches(['\r', '\n']), now_tick)
                 {
+                    let boundary = matches!(evt.signal, crate::engine::Signal::Session);
+                    self.check_login |= boundary;
                     if !new {
                         engine.recap(&evt.signal, evt.at);
                     }
-                    cancel |= engine.observe(evt.signal, evt.live, now);
+                    cancel |= engine.observe(evt.signal, evt.live || (new && boundary), now);
                 }
             } else {
                 self.decoder.break_pair();
@@ -115,6 +120,7 @@ impl Cursor {
 }
 
 pub struct Watcher {
+    startup: bool,
     path: PathBuf,
     enabled: bool,
     cursor: Option<Cursor>,
@@ -129,6 +135,7 @@ impl Watcher {
             |p| !p.is_empty() && p != "off",
         );
         Self {
+            startup: true,
             path: custom
                 .filter(|p| !p.is_empty() && p != "off")
                 .map(PathBuf::from)
@@ -150,10 +157,11 @@ impl Watcher {
             return false;
         }
         self.next = now + INTERVAL;
+        let startup = std::mem::take(&mut self.startup);
         if !self.enabled {
             return engine.source("paused", now);
         }
-        match self.read(engine, now) {
+        match self.read(engine, now, startup) {
             Ok(cancel) => cancel,
             Err(e) => {
                 self.cursor = None;
@@ -167,7 +175,7 @@ impl Watcher {
             }
         }
     }
-    fn read(&mut self, engine: &mut Engine<Poe2>, now: u64) -> io::Result<bool> {
+    fn read(&mut self, engine: &mut Engine<Poe2>, now: u64, startup: bool) -> io::Result<bool> {
         let mut file = File::open(&self.path)?;
         let meta = file.metadata()?;
         let len = meta.len();
@@ -201,7 +209,19 @@ impl Watcher {
         c.offset = len;
         c.anchor = c.anchor(&mut file)?;
         cancel |= engine.source("watching", now);
+        #[cfg(windows)]
+        if engine.journal.has_login()
+            && data.ends_with(b"\n")
+            && let Some(guard) = resume::guard(&mut file, len)
+        {
+            engine.journal.advance_login(len, guard);
+        }
         cancel |= c.feed(&data, live, uptime(), engine, now);
+        #[cfg(windows)]
+        if !live || c.check_login {
+            c.check_login = false;
+            let _ = resume::check(&mut file, len, &mut engine.journal, startup);
+        }
         Ok(cancel)
     }
 }

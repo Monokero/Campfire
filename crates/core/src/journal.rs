@@ -3,7 +3,7 @@ mod checklist;
 mod profiles;
 use campfire_protocol::{Campaign, OverlayPriorities};
 pub use checklist::{ChecklistToken, MapChecklist};
-pub use profiles::{Recognition, valid_name};
+pub use profiles::{Recognition, Resume, valid_name};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -189,6 +189,8 @@ impl Journal {
             break;
         }
         self.save_error = self.unreadable;
+        // A stale workbench must not approve an operation in a new daemon.
+        self.identity.revision = getrandom::u32().unwrap_or_default() & 0x7fff_ffff;
         self.path = Some(path);
     }
     fn persist(&mut self) {
@@ -390,6 +392,10 @@ impl Journal {
             candidates: self.candidates(),
             auto_switch: self.save.auto_switch,
             identity: self.mode().into(),
+            identity_source: self.identity.source.into(),
+            can_delete: !self.unreadable,
+            delete_error: self.identity.delete_error,
+            explicit_creation: self.save.explicit_creation,
             revision: self.revision(),
             locked: self.locked(),
             auto_check: self.save.auto_check,
