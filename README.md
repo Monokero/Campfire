@@ -1,8 +1,16 @@
 # 篝火 Campfire
 
-Windows x64 桌面预览版 0.5.0-preview.10。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.11。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
 **[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
+
+## 快速查价
+
+游戏前台按 **Ctrl+D**，鼠标停在一件物品上，8 秒内按 **Ctrl+C**。复制详细词缀可用 **Ctrl+Alt+C**。下一件再按 Ctrl+D。篝火不代发按键，不拦截系统快捷键。可点工作台顶栏的硬币图标，改用 Ctrl+Shift+D、关闭快捷键或直接粘贴完整的国服物品文本。
+
+- **装备**。自动勾选基础条件和部分核心词缀。调整数值范围后复制基底或传奇名，打开[腾讯国服网页市集](https://poe.game.qq.com/trade2/search/poe2)，核对赛季和交易区，手动填入条件。展开「对比市集挂价」录入同条件挂单，每行一条，如 `25e`、`1.5 神圣石`。分币种显示数量、区间，满 3 条再显示中位数。不会自动查询装备价格或交易。
+- **通货**。点击「获取行情」匿名读取 [POE Currency Watch](https://poecurrency.top/api.html) 国服当季整表，按数量和所选单位在本机换算。第三方 OCR 报价，仅限个人非商业使用。成功响应在该进程内缓存 1 小时，采集超过 6 小时不报价。挂价只能参考，不保证成交或有足够数量。
+- **浮窗**。切出游戏时隐藏，回到同一游戏可继续对照，点图钉可跨窗口保留。关窗或换件清除这件物品及样本。物品和样本不写入档案、不发给模型或行情站。只在查价键触发后短时等待新复制，仅尝试读取同一游戏进程拥有的文本。无法确认来源时请手动粘贴。
 
 ## 置顶清单预览
 
@@ -137,6 +145,8 @@ pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 `node scripts/model-settings-smoke.cjs target/release` 在隔离目录验证自动启用、密钥切换及最近七天的用量界面。`node scripts/model-usage-smoke.cjs target/release` 使用本机模拟服务验证计数、重启恢复和问答隔离。两项测试都不需要真实密钥。
 
 `node scripts/context-workbench.cjs target/release` 在隔离工作台复现蛇毒地窟回城提醒和追问，检查连续对话的授权、清空、密钥替换和键盘操作。使用本机模拟服务，不会连接外部模型。
+
+用 Node 24 运行 `node --test scripts/price-rules.test.mjs` 检查物品解析、挂单和折算。构建后运行 `node scripts/price-workbench.cjs target/release` 在无头 Edge 检查工作台和浮窗，使用模拟剪贴板和合成行情。可另选 `cargo test -p campfire --release --locked prices:: -- --include-ignored --nocapture` 联网验证公开行情接口。
 
 `node scripts/profile-recovery-smoke.cjs target/release` 以合成日志、隔离档案和等待输入的测试进程验证重开续用、多人冲突、删除和写入失败回滚。
 

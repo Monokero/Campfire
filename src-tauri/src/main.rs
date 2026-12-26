@@ -3,6 +3,8 @@ use campfire_protocol::{Action, Snapshot, invoke};
 use std::{env, process::Command, time::Duration};
 #[cfg(windows)]
 mod install;
+mod price_window;
+mod prices;
 
 fn connect() -> Result<Snapshot, String> {
     if let Ok(snapshot) = invoke(Action::State) {
@@ -85,8 +87,9 @@ fn reference(page: String) -> Result<(), String> {
     Ok(())
 }
 fn main() {
+    let price = env::args_os().nth(1).is_some_and(|a| a == "--price");
     #[cfg(windows)]
-    {
+    if !price {
         let arg = env::args_os().nth(1);
         let background = arg.as_ref().is_some_and(|v| v == "--background");
         let install_only = arg.as_ref().is_some_and(|v| v == "--install-only");
@@ -96,9 +99,29 @@ fn main() {
             Err(_) => install::failed(background || install_only),
         }
     }
+    let mut context = tauri::generate_context!();
+    if price {
+        let config = &mut context.config_mut().app.windows[0];
+        config.label = "price".to_owned();
+        config.title = "篝火 · 快速查价".to_owned();
+        config.width = 432.;
+        config.height = 605.;
+        config.min_width = None;
+        config.min_height = None;
+        config.resizable = false;
+        config.decorations = false;
+        config.always_on_top = true;
+        config.skip_taskbar = true;
+        config.focus = false;
+    }
     tauri::Builder::default()
-        .setup(|app| {
+        .manage(price_window::Inbox::default())
+        .setup(move |app| {
             use tauri::Manager;
+            if price {
+                price_window::receive(app.handle().clone());
+                return Ok(());
+            }
             if let Some(window) = app.get_webview_window("main") {
                 // A visible window must already be discoverable by the tray.
                 #[cfg(windows)]
@@ -108,8 +131,19 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            attach, dispatch, reference, deepseek
+            attach,
+            dispatch,
+            reference,
+            deepseek,
+            prices::currency_board,
+            price_window::price_next,
+            price_window::price_prefs,
+            price_window::move_price,
+            price_window::close_price,
+            price_window::open_market,
+            price_window::pin_price,
+            price_window::expand_price
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Campfire UI failed");
 }

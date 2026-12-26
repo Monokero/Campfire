@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { version } from '../package.json'
 import {
-  ArrowUp, Bell, BellOff, BookOpen, Brain, Check, ChevronDown, CircleHelp, Clock3, Eraser, Flame,
+  ArrowUp, Bell, BellOff, BookOpen, Brain, Check, ChevronDown, CircleHelp, Clock3, Coins, Eraser, Flame,
   Footprints, Gift, History, Hourglass, House, Map, MessageCircle, Moon, NotebookPen, PanelLeft,
   PanelRight, Pause, Pencil, Pin, Play, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
   Sparkles, Trash2, Volume2, VolumeX, X,
@@ -14,8 +14,9 @@ import { Dialog, IconButton } from './Controls'
 import { OverlayPanel } from './OverlayPanel'
 import { ModelSettings } from './ModelSettings'
 import './theme.css'
+import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
-type Modal = 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay'
+type Modal = 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price'
 type Send = (type: Action, value?: string) => void
 const locations = { town: '回到城镇', field: '野外探索', unknown: '等你报点' }
 const sources = {
@@ -459,6 +460,9 @@ function App() {
         ><PanelLeft /></IconButton>
         <div className="live" title="后台在线"><i /><time>本局 {clock(s.elapsed)}</time></div>
         <div className="buttons controls">
+          <IconButton label="快速查价" tip="快速查价 · 物品与通货" aria-haspopup="dialog"
+            onClick={() => show('price')}><Coins /></IconButton>
+          <span className="divider" />
           <IconButton label={s.voice ? '朗读开启' : '朗读关闭'} tip={s.voice ? '关闭朗读' : '开启朗读'}
             onClick={() => request('voice', s.voice ? 'off' : 'on')} aria-pressed={s.voice}>
             {s.voice ? <Volume2 /> : <VolumeX />}
@@ -495,6 +499,7 @@ function App() {
       {modal === 'overlay' && <OverlayPanel s={s} send={request} close={close} browse={() => show('atlas')} />}
       {modal === 'atlas' && <Atlas s={s} send={request} close={close} />}
       {modal === 'model' && <ModelSettings s={s} close={close} sync={set} />}
+      {modal === 'price' && <PriceDialog close={close} />}
       {(modal === 'stop' || modal === 'reset' || modal === 'update') && (
         <Dialog title={modal === 'update' ? `更新到 ${selectedVersion}？` : modal === 'stop' ? '退出篝火和后台？' : '开始新一局？'} close={close}>
           <p>
@@ -520,4 +525,4 @@ function App() {
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(priceWindow ? <PricePopup /> : <App />)

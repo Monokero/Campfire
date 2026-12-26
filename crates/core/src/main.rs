@@ -7,6 +7,8 @@ mod model;
 mod overlay;
 mod poe2;
 #[cfg(windows)]
+mod price_key;
+#[cfg(windows)]
 mod tray;
 #[cfg(windows)]
 mod update;
@@ -80,6 +82,10 @@ fn serve(inherit: bool) -> io::Result<()> {
     let mut speaker = voice::Speaker::default();
     #[cfg(windows)]
     let mode = overlay::Mode::detect();
+    #[cfg(windows)]
+    if mode == overlay::Mode::Game && std::env::var_os("CAMPFIRE_DATA_DIR").is_none() {
+        price_key::start();
+    }
     #[cfg(windows)]
     let mut tray = match mode {
         overlay::Mode::Hidden => None,
