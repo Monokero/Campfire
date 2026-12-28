@@ -107,7 +107,7 @@ impl Target {
     pub fn new(mode: Mode) -> Self {
         Self { mode, last: None }
     }
-    pub fn bounds(&mut self) -> Option<RECT> {
+    pub fn bounds(&mut self, required: Option<u32>) -> Option<RECT> {
         // SAFETY: HWNDs are borrowed for each query. All RECTs and POINTs
         // live on this thread. On any failure or a minimized game, hide.
         unsafe {
@@ -129,7 +129,7 @@ impl Target {
             {
                 self.last = Some((hwnd, pid, is_game(pid)));
             }
-            if !self.last?.2 {
+            if !self.last?.2 || required.is_some_and(|id| id != pid) {
                 return None;
             }
             let mut rect = RECT::default();

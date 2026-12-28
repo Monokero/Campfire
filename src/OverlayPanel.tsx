@@ -26,6 +26,7 @@ function describe(overlay: Overlay, log: Session['sensing']) {
     case 'unlisted':
       return '本图暂无单列待办。手册里的路线或触发条件可在全部地图中查看。'
     case 'quiet':
+      if (log.restored) return '这张图暂无特别需要留意的内容。启动时不补发进图提示。'
       return '这张图暂无特别需要留意的内容。只在进图时短暂提示，随后自动收起。'
     case 'restricted':
       return '本图的目标只适用于其他剧情阶段，当前区域不显示。可在全部地图里查看条件。'
@@ -36,6 +37,7 @@ function describe(overlay: Overlay, log: Session['sensing']) {
     case 'paused':
       return '日志监听已暂停。恢复监听并重新进图后显示。'
     case 'identity':
+      if (log.historical) return '已核对本次登录的进图记录。点下方档案确认本人后即可恢复本图清单。'
       return '等待确认本局角色。点击下方档案，确认后按本图进度显示。'
     case 'unavailable':
       return '浮窗启动失败，请完全退出篝火后重试。'
@@ -113,7 +115,7 @@ export function OverlayPanel({ s, send, close, browse }: Props) {
       <section className="overlay-status" aria-live="polite">
         <ListChecks />
         <div>
-          {place && <strong>{log.historical ? '上次记录 · ' : ''}{place}</strong>}
+          {place && <strong>{log.restored ? '本次登录 · 清单已恢复 · ' : log.historical ? '上次记录 · ' : ''}{place}</strong>}
           <div>{o?.priorities ? describe(o, log) : oldCoreHint}</div>
           {o?.enabled && s.campaign.locked && <ProfilePicker s={s} send={send} />}
           {o?.reason === 'paused' &&

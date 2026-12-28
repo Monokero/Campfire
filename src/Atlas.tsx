@@ -327,7 +327,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
                   </span>
                   <span>
                     {area === current(s)
-                      ? s.sensing.historical
+                      ? s.sensing.restored ? '本次登录 · 清单已恢复' : s.sensing.historical
                         ? '监听前的记录'
                         : '最近进入'
                       : c.visited.includes(area.name)

@@ -63,6 +63,10 @@ fn process_birth(pid: u32) -> Option<u64> {
     if !crate::overlay::is_game(pid) {
         return None;
     }
+    alive_since(pid)
+}
+
+pub(super) fn alive_since(pid: u32) -> Option<u64> {
     // SAFETY: query only kernel-provided process times. No VM access rights.
     // The handle is closed on both paths and never retained between polls.
     unsafe {
@@ -115,7 +119,102 @@ fn timestamp(at: &str) -> Option<i64> {
     )
 }
 
-pub(super) fn check(file: &mut File, len: u64, journal: &mut Journal, startup: bool) -> Option<()> {
+/// A separate result from identity verification. A saved cursor proves bytes
+/// *after* the checkpoint, but the player may still be in a map entered before
+/// it. Inspect only the rest of the original 4 MiB budget back to this login.
+pub(super) struct Field {
+    pub pid: u32,
+    pub birth: u64,
+    pub id: String,
+    pub name: String,
+    pub level: u8,
+    pub at: String,
+}
+
+struct Login {
+    pid: u32,
+    birth: u64,
+    born_tick: u64,
+    now: u64,
+    local: i64,
+    timer: Instant,
+}
+
+impl Login {
+    fn valid(&self, who: u32, tick: u64, at: &str, last: u64) -> bool {
+        who == self.pid
+            && self.timer.elapsed() <= BUDGET
+            && tick.saturating_add(1000) >= self.born_tick
+            && tick.saturating_add(1500) >= last
+            && tick <= self.now + 1500
+            && timestamp(at).is_some_and(|t| {
+                ((self.local - t) * 1000 - self.now.saturating_sub(tick) as i64).abs() <= 5000
+            })
+    }
+
+    fn field(&self, data: &[u8]) -> Option<Field> {
+        let mut last = 0;
+        let mut decoder = Decoder::default();
+        let mut field = None;
+        for (i, line) in std::str::from_utf8(data).ok()?.lines().enumerate() {
+            let (who, tick, at, login) = header(line)?;
+            if (i == 0) != login || !self.valid(who, tick, at, last) {
+                return None;
+            }
+            last = tick;
+            if let Some(event) = decoder.parse(line, None) {
+                match event.signal {
+                    Signal::Session if i != 0 => return None,
+                    Signal::Travel | Signal::Uncertain => field = None,
+                    Signal::Zone {
+                        id,
+                        name,
+                        level,
+                        safe,
+                        at,
+                    } => {
+                        field = (!safe
+                            && matches!(super::super::ATLAS.lookup(&id, &name), Some((_, false))))
+                        .then_some(Field {
+                            pid: self.pid,
+                            birth: self.birth,
+                            id,
+                            name,
+                            level,
+                            at,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        field
+    }
+}
+
+fn login_start(data: &[u8], skip_partial: bool, timer: Instant) -> Option<usize> {
+    let mut pos = data.len();
+    for row in data.split_inclusive(|b| *b == b'\n').rev() {
+        if timer.elapsed() > BUDGET {
+            return None;
+        }
+        pos -= row.len();
+        if pos == 0 && skip_partial {
+            break;
+        }
+        if header(std::str::from_utf8(row).ok()?).is_some_and(|(_, _, _, login)| login) {
+            return Some(pos);
+        }
+    }
+    None
+}
+
+pub(super) fn check(
+    file: &mut File,
+    len: u64,
+    journal: &mut Journal,
+    startup: bool,
+) -> Option<Field> {
     // A saved credential is valid only for the same live client, same file,
     // same committed bytes and an unbroken tail after that position.
     let timer = Instant::now();
@@ -179,6 +278,14 @@ pub(super) fn check(file: &mut File, len: u64, journal: &mut Journal, startup: b
     let now = uptime();
     let local = local_now()?;
     let born_tick = now.saturating_sub(now_ms.checked_sub(birth)?);
+    let session = Login {
+        pid,
+        birth,
+        born_tick,
+        now,
+        local,
+        timer,
+    };
     let block = &data[pos..];
     let mut peers = HashSet::new();
     let mut seen = HashMap::<String, (u8, bool)>::new();
@@ -187,14 +294,9 @@ pub(super) fn check(file: &mut File, len: u64, journal: &mut Journal, startup: b
     let mut last = first;
     for (i, line) in std::str::from_utf8(block).ok()?.lines().enumerate() {
         let (who, tick, at, _) = header(line)?;
-        if timer.elapsed() > BUDGET
-            || who != pid
+        if !session.valid(who,tick,at,last)
             // A generation could have started before the old cursor.
             || (continuous && channel(line))
-            || tick.saturating_add(1000) < born_tick
-            || tick.saturating_add(1500) < last
-            || tick > now + 1500
-            || ((local - timestamp(at)?) * 1000 - now.saturating_sub(tick) as i64).abs() > 5000
         {
             return None;
         }
@@ -244,8 +346,27 @@ pub(super) fn check(file: &mut File, len: u64, journal: &mut Journal, startup: b
         if consistent {
             journal.offer_checkpoint(stamp, peers, candidate.map(|(name, _, _)| name));
         }
-    } else {
-        journal.login(stamp, startup && consistent, continuous, peers, candidate);
+        return None;
     }
-    Some(())
+    let has_candidate = candidate.is_some();
+    journal.login(stamp, startup && consistent, continuous, peers, candidate);
+    if !startup
+        || !consistent
+        || journal.recovery_slot().is_none()
+        || (has_candidate && journal.locked())
+    {
+        return None;
+    }
+    let field = if continuous {
+        let lower = len.saturating_sub(WINDOW);
+        let mut prefix = vec![0; start.checked_sub(lower)? as usize];
+        file.seek(SeekFrom::Start(lower)).ok()?;
+        file.read_exact(&mut prefix).ok()?;
+        let begin = login_start(&prefix, lower != 0, timer)?;
+        prefix.extend_from_slice(block);
+        session.field(&prefix[begin..])?
+    } else {
+        session.field(block)?
+    };
+    (timer.elapsed() <= BUDGET && file.metadata().ok()?.len() == len).then_some(field)
 }

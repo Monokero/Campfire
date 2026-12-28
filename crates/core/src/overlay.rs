@@ -87,7 +87,7 @@ impl Overlay {
     }
 
     pub fn foreground(&mut self) -> bool {
-        self.available() && self.target.bounds().is_some()
+        self.available() && self.target.bounds(None).is_some()
     }
 
     pub fn sync(&mut self, map: Option<MapChecklist>, notice: Option<&'static str>) {
@@ -263,7 +263,10 @@ impl Panel {
         // or change the size, z-order or focus of the foreground game.
         unsafe {
             let next = self.map.as_ref().and_then(|map| {
-                let work = self.target.bounds()?;
+                let work = self.target.bounds(match map {
+                    Content::Checklist(list) => list.client,
+                    Content::Notice(_) => None,
+                })?;
                 Frame::fit(
                     work,
                     GetDpiForWindow(hwnd).max(96) as i32,
@@ -350,11 +353,12 @@ impl Panel {
             x: pos as i16 as i32,
             y: (pos >> 16) as i16 as i32,
         };
+        let client = map.client;
         let hit = frame.hit(pt, map.rows.len());
         match msg {
             WM_LBUTTONDOWN => {
                 if let Some(hit) = hit
-                    && self.target.bounds().is_some()
+                    && self.target.bounds(client).is_some()
                 {
                     self.press = Some(Press {
                         hit,
@@ -376,7 +380,7 @@ impl Panel {
                         return;
                     }
                     if press.hit == Hit::Header
-                        && let Some(work) = self.target.bounds()
+                        && let Some(work) = self.target.bounds(client)
                     {
                         let dx = pt.x - press.start.x;
                         let dy = pt.y - press.start.y;
@@ -419,7 +423,7 @@ impl Panel {
                     self.prefs.save();
                     return;
                 }
-                if hit != Some(press.hit) || self.target.bounds().is_none() {
+                if hit != Some(press.hit) || self.target.bounds(client).is_none() {
                     return;
                 }
                 // Do not accidentally undo a freshly checked row on double-click.

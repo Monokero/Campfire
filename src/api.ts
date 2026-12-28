@@ -104,6 +104,7 @@ export type Session = {
     areaLevel: number
     areaAt: string
     historical: boolean
+    restored?: boolean
     manual: boolean
     lastLevel: string
     loading: boolean

@@ -164,6 +164,17 @@ impl Journal {
         self.save.auto_switch && !self.identity.confirmed && !self.name().is_empty()
     }
 
+    // A recovered field belongs to a single, already bound slot. Manual
+    // reassignment, deletion or a new login cannot activate that field.
+    pub fn recovery_slot(&self) -> Option<u16> {
+        (self.save.auto_switch
+            && !self.unreadable
+            && self.identity.current.is_some()
+            && !self.name().is_empty()
+            && !self.identity.peers.contains(self.name()))
+        .then_some(self.save.profile)
+    }
+
     pub(super) fn mode(&self) -> &'static str {
         if !self.save.auto_switch {
             "manual"

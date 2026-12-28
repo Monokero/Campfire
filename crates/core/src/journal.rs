@@ -300,6 +300,24 @@ impl Journal {
             self.visits.push((i, t))
         }
     }
+    /// Rehydrate controls only. Do not create route visits, pending reminders,
+    /// changes to progress, or a new journal entry.
+    pub fn restore_rows(&mut self, id: &str, name: &str) -> bool {
+        let Some(area) = self
+            .atlas
+            .maps
+            .iter()
+            .find(|a| a.kind != "城镇" && a.name == name && a.ids.iter().any(|s| s == id))
+        else {
+            return false;
+        };
+        self.area.clone_from(&area.name);
+        self.invalidate_checklist();
+        if !self.locked() {
+            self.checklist.enter(id, &area.rewards);
+        }
+        true
+    }
     pub fn mark(&mut self, key: &str, status: &str, t: u64) -> Option<String> {
         if self.locked() {
             return None;

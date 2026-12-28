@@ -26,6 +26,7 @@ const login = 'Connected to example.invalid'
 const rank = (name, level = 25) => ': ' + name + '（游侠）目前等级： ' + level
 const pair = name => [': ' + name + ' 被击败了。', ': ' + name + ' 被 虚拟敌人 击败了。']
 const field = ['Generating level 10 area "G1_11" with seed 42', '[LOADING SCREEN] (猎场) Duration = 1 seconds']
+const alastara = ['Generating level 52 area "G4_8b" with seed 42', '[LOADING SCREEN] (阿拉斯塔) Duration = 9.12 seconds']
 const get = () => qa.status().campaign
 const send = (type, value) => qa.dispatch({ type, value }).campaign
 const bind = () => send('bind_profile', get().revision + ':' + who)
@@ -39,6 +40,9 @@ const until = async predicate => {
 }
 async function run() {
   fs.mkdirSync(output, { recursive: true })
+  const demo = '克斯清单演示.exe'
+  const packagedDemo = path.resolve(process.argv[2] || 'target/release', demo)
+  if (fs.existsSync(packagedDemo)) fs.copyFileSync(packagedDemo, path.join(qa.dir, demo))
   fs.writeFileSync(source, 'class Wait { static void Main() { System.Console.ReadLine(); } }')
   execFileSync(path.join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
     ['/nologo', '/out:' + binary, source], { windowsHide: true })
@@ -62,9 +66,56 @@ async function run() {
     await qa.start()
     assert.equal(get().identitySource, 'rank')
     assert.equal(get().profile, 1)
-    assert(qa.status().sensing.historical && !qa.status().overlay.pending)
+    const recovered = qa.status()
+    assert(recovered.sensing.historical && recovered.sensing.restored)
+    assert.equal(recovered.sensing.events, 0)
+    assert.equal(recovered.overlay.pending, 2)
+    assert.deepEqual(recovered.campaign.marks, seed.slots[0])
+    assert.deepEqual(recovered.campaign.visited, [])
+    assert.equal(recovered.campaign.next, '')
+    assert.equal(recovered.location, 'unknown')
     assert(!fs.readFileSync(save, 'utf8').includes('不应保留'))
     await qa.close()
+    // The latest complete pair may be entirely before a saved cursor.
+    append(alastara)
+    for (let i = 0; i < 2; i++) {
+      await qa.start()
+      const s = qa.status()
+      assert.equal(s.campaign.identitySource, 'session')
+      assert.equal(s.sensing.area, '阿拉斯塔')
+      assert(s.sensing.historical && s.sensing.restored)
+      assert.equal(s.sensing.events, 0)
+      assert.equal(s.overlay.pending, 1)
+      assert.equal(s.overlay.reason, 'ready')
+      assert.deepEqual(s.campaign.visited, [])
+      assert.equal(s.campaign.next, '')
+      assert(!s.history.some(m => m.kind === 'alert'))
+      assert.equal(qa.dispatch({ type: 'overlay', value: false }).overlay.reason, 'off')
+      assert.equal(qa.dispatch({ type: 'overlay', value: true }).overlay.pending, 1)
+      await qa.close()
+    }
+    for (const tail of [
+      [field[0], alastara[1]], // known name, wrong ID
+      [alastara[1]], // unmatched load after a valid pair
+      ['Generating level 50 area "G4_town" with seed 1', '[LOADING SCREEN] (君锋镇) Duration = 1 seconds'],
+    ]) {
+      append(login, rank(who), alastara, tail)
+      await qa.start()
+      assert(!qa.status().sensing.restored)
+      assert.equal(qa.status().overlay.pending, 0)
+      await qa.close()
+    }
+    // Starting mid-load must suppress the previous map, without dropping the
+    // generation needed by the live decoder for the incoming completion.
+    append(login, rank(who), field, alastara[0])
+    await qa.start()
+    assert.equal(qa.status().overlay.pending, 0)
+    append(alastara[1])
+    await until(() => qa.status().overlay.reason === 'ready')
+    assert.equal(qa.status().sensing.area, '阿拉斯塔')
+    assert(!qa.status().sensing.historical && !qa.status().sensing.restored)
+    await qa.close()
+    console.log('PASS G4_8b before and after checkpoint, no replay, filters, mismatches, town, split loading')
     // New uncredentialed save, same client, login marker now beyond the cap.
     fs.writeFileSync(save, JSON.stringify(seed))
     const padding = today() + ' ' + Math.floor(os.uptime() * 1000) + ' c0de0000 [INFO Client ' + client.pid + '] ' + 'X'.repeat(590) + '\r\n'
@@ -77,6 +128,7 @@ async function run() {
     await qa.close()
     await qa.start()
     assert.equal(get().identitySource, 'session')
+    assert(!qa.status().sensing.restored)
     append(field[0])
     await delay(450)
     await qa.close()
@@ -88,14 +140,19 @@ async function run() {
     append(login, field)
     await qa.start()
     assert(get().locked)
+    assert.equal(qa.status().overlay.reason, 'identity')
+    assert(!qa.status().sensing.restored)
     assert.equal(bind().identitySource, 'confirmed')
+    assert.equal(qa.status().overlay.pending, 2)
     await qa.close()
     append(field)
     await qa.start()
     assert.equal(get().identitySource, 'session')
-    assert(qa.status().sensing.historical && !qa.status().overlay.pending)
+    assert(qa.status().sensing.historical && qa.status().sensing.restored)
+    assert.equal(qa.status().overlay.pending, 2)
     append(field)
-    await until(() => qa.status().overlay.reason === 'ready')
+    await until(() => !qa.status().sensing.historical && qa.status().overlay.reason === 'ready')
+    assert(!qa.status().sensing.restored)
     await qa.close()
     const original = fs.readFileSync(log)
     append(pair(who), pair(peer))
@@ -114,7 +171,7 @@ async function run() {
     await qa.close()
     console.log('PASS live PID, bound rank, peer exclusion, manual continuation, no replay, conflict and disconnect')
 
-    append(login, field, pair(who))
+    append(login, alastara, pair(who))
     await qa.start()
     assert.equal(get().identitySource, 'down')
     await qa.close()
@@ -128,6 +185,11 @@ async function run() {
         el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1))
       await page.screenshot({ path: path.join(output, name + '.png') })
     }
+    await button('置顶清单').click()
+    await page.getByText('本次登录 · 清单已恢复 · 阿拉斯塔', { exact: true }).waitFor()
+    await page.getByText(/本图有 1 项待办/).waitFor()
+    await screenshot('restored-checklist')
+    await page.keyboard.press('Escape')
     await button('角色档案').first().click()
     await page.getByText(/沿用本次游戏登录/).waitFor()
     await screenshot('profile-session')

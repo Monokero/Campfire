@@ -192,7 +192,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
         ? '等待区域记录'
         : locations[s.location]
   const detail = showArea
-    ? (log.historical ? '上次记录' : '最近进入') +
+    ? (log.restored ? '本次登录 · 清单已恢复' : log.historical ? '上次记录' : '最近进入') +
       ' · 区域等级 ' +
       log.areaLevel +
       ' · ' +
@@ -212,7 +212,8 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
             {s.game}
           </span>
           <h1 title={title}>{title}</h1>
-          <small title={log.historical ? '启动前的记录仅供参考，不触发提醒' : detail}>{detail}</small>
+          <small title={log.restored ? '根据本次游戏登录的进图记录恢复，不补发旧提醒' :
+            log.historical ? '启动前的记录仅供参考，不触发提醒' : detail}>{detail}</small>
         </div>
         <button className="overlay-link" onClick={() => open('overlay')} aria-haspopup="dialog" aria-label="置顶清单">
           <Pin />置顶清单

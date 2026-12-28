@@ -1,6 +1,6 @@
 # 篝火 Campfire
 
-Windows x64 桌面预览版 0.5.0-preview.11。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.12。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
 **[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
 
@@ -22,9 +22,11 @@ Windows x64 桌面预览版 0.5.0-preview.11。第一款游戏适配器是《流
 
 不用进游戏，点「试用浮窗」就能看克斯的两项默认目标，点「结束演示」退出。也可双击独立的 `克斯清单演示.exe` 启动或结束演示。每次演示使用独立临时档案和默认类别，可以与旧版并行。拖动标题可移动，轻点标题可折叠。点一行完成，5 秒内再点原行可撤销。
 
-真实游戏沿用本机进度，请先选对档案。游戏在前台且实时日志确认进入有待办的地图时，才会自动显示清单。建议使用窗口化或无边框模式，独占全屏尚待验证。
+真实游戏沿用本机进度，请先选对档案。游戏在前台、当前地图已核实且有待办时，才会自动显示清单。建议使用窗口化或无边框模式，独占全屏尚待验证。
 
-**清单没出现时**，点「置顶清单」核对地图和原因。若标着「上次记录」，说明进图早于本轮监听，需要重新进图。若在等角色确认，可直接点面板中的档案名。确认当前档案会恢复本轮已核实的野外待办，手动换档需重新进图。只有路线提示、当前剧情阶段不适用、类别已筛掉及目标全部完成或跳过时，浮窗都会自动隐藏。
+**先进图再开篝火**，自动识别开启时，篝火会核对仍在运行的游戏、同一次登录和最近一次完整进图的编号与地图名。若当前已绑定角色也已确认，界面会显示「本次登录 · 清单已恢复」，保留原进图时间，不补发旧提醒。
+
+**清单没出现时**，点「置顶清单」核对地图和原因。若只差确认本档，可点面板中的档案名，再点「我在玩这个角色」，不用离开地图。若仍显示「上次记录」且无法核实本次进图，或已手动换档，请重新进图。只有路线提示、当前剧情阶段不适用、类别已筛掉及目标全部完成或跳过时，浮窗都会自动隐藏。
 
 ## 第一次使用
 
@@ -148,7 +150,7 @@ pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 
 用 Node 24 运行 `node --test scripts/price-rules.test.mjs` 检查物品解析、挂单和折算。构建后运行 `node scripts/price-workbench.cjs target/release` 在无头 Edge 检查工作台和浮窗，使用模拟剪贴板和合成行情。可另选 `cargo test -p campfire --release --locked prices:: -- --include-ignored --nocapture` 联网验证公开行情接口。
 
-`node scripts/profile-recovery-smoke.cjs target/release` 以合成日志、隔离档案和等待输入的测试进程验证重开续用、多人冲突、删除和写入失败回滚。
+`node scripts/profile-recovery-smoke.cjs target/release` 以合成日志、隔离档案和等待输入的测试进程验证重开续用、已在图内启动、同图确认、加载交接、多人冲突、删除和写入失败回滚。
 
 `pwsh -NoProfile -File scripts/tray-smoke.ps1 target/release` 在交互式 Windows 桌面上启动隔离的测试后台。脚本向测试实例发送托盘回调，核验图标注册、打开、最小化恢复、关窗驻留、静音、重开和完全退出。回调消息号与窗口类名来自当前锁定的 tray-icon 版本，升级该依赖时需重新核对。
 

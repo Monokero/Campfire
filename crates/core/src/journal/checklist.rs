@@ -5,6 +5,7 @@ const UNDO_MS: u64 = 5_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapChecklist {
+    pub client: Option<u32>,
     pub area: String,
     pub profile: u16,
     pub name: String,
@@ -159,6 +160,7 @@ impl Journal {
             });
         }
         (!rows.is_empty()).then(|| MapChecklist {
+            client: None,
             area: self.area.clone(),
             profile: self.save.profile,
             name: self.name().to_owned(),

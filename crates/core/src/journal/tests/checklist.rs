@@ -9,6 +9,50 @@ fn in_keth() -> Engine<Poe2> {
 
 #[test]
 #[cfg(windows)]
+fn startup_map_requires_same_bound_profile_and_never_replays_a_visit() {
+    let mut e = game();
+    e.source("watching", 0);
+    let rev = e.journal.revision();
+    e.update(BindProfile(format!("{rev}:模拟一号")), 0);
+    e.observe(Signal::Session, true, 1);
+    e.journal.login(
+        crate::journal::Resume {
+            pid: 17,
+            login: [0; 32],
+            guard: [0; 32],
+            offset: 500,
+            profile: None,
+        },
+        true,
+        false,
+        HashSet::new(),
+        None,
+    );
+    let at = "2026/12/28 20:05:06";
+    e.recover_field(17, "G4_8b".into(), "阿拉斯塔".into(), 52, at.into());
+    assert_eq!(e.checklist_summary(2), ("identity", 0, 0));
+    assert!(e.checklist(2).is_none());
+    let rev = e.journal.revision();
+    let s = e.update(BindProfile(format!("{rev}:模拟一号")), 1);
+    assert!(s.sensing.historical && s.sensing.restored);
+    assert_eq!(s.sensing.area_at, at);
+    assert_eq!(s.sensing.events, 0);
+    assert!(s.campaign.visited.is_empty());
+    assert!(alerts(&s).is_empty());
+    let map = e.checklist(1000).unwrap();
+    assert_eq!(map.client, Some(17));
+    assert_eq!(map.rows.len(), 1);
+    let token = map.rows[0].token.clone();
+    assert!(e.checklist_click(token.clone(), 1001));
+    assert_eq!(e.checklist_summary(1002).0, "undo");
+    e.update(Profile("2".into()), 2);
+    assert!(!e.checklist_click(token, 2001));
+    assert!(e.checklist(2001).is_none());
+    assert!(e.journal.snapshot(2002).marks.is_empty());
+}
+
+#[test]
+#[cfg(windows)]
 fn workbench_distinguishes_town_from_history_and_counts_only_live_pending_rows() {
     let mut e = game();
     e.source("paused", 0);

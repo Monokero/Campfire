@@ -55,6 +55,8 @@ fn uptime() -> u64 {
 
 #[derive(Default)]
 struct Cursor {
+    #[cfg(windows)]
+    restored_birth: Option<u64>,
     check_login: bool,
     offset: u64,
     created: Option<SystemTime>,
@@ -200,6 +202,12 @@ impl Watcher {
                 ..Default::default()
             }
         });
+        #[cfg(windows)]
+        if let Some(pid) = engine.recovered_client()
+            && resume::alive_since(pid) != c.restored_birth
+        {
+            engine.revoke_recovery();
+        }
         if live && len == c.offset {
             return Ok(cancel);
         }
@@ -220,7 +228,10 @@ impl Watcher {
         #[cfg(windows)]
         if !live || c.check_login {
             c.check_login = false;
-            let _ = resume::check(&mut file, len, &mut engine.journal, startup);
+            if let Some(field) = resume::check(&mut file, len, &mut engine.journal, startup) {
+                c.restored_birth = Some(field.birth);
+                engine.recover_field(field.pid, field.id, field.name, field.level, field.at);
+            }
         }
         Ok(cancel)
     }

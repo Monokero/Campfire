@@ -109,6 +109,9 @@ pub struct Sensing {
     pub area_at: String,
     pub last_level: String,
     pub historical: bool,
+    /// A verified pre-start location, usable strictly for the local checklist.
+    #[serde(default)]
+    pub restored: bool,
     pub loading: bool,
     pub manual: bool,
     pub events: u64,

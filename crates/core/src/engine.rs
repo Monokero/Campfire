@@ -98,6 +98,9 @@ pub struct Engine<A> {
     game: A,
     pub journal: crate::journal::Journal,
     sensing: Sensing,
+    // A login-verified position, separate from a live visit. Only the
+    // original client and bound profile can use its rows.
+    recovery: Option<(u32, u16)>,
     last_field: Option<String>,
     in_field: bool,
     automatic_place: bool,
@@ -151,11 +154,56 @@ impl<A: Adapter> Engine<A> {
             && !self.sensing.manual
             && !self.sensing.historical
     }
+    fn checklist_field(&self) -> bool {
+        self.live_field()
+            || (self.sensing.restored
+                && self
+                    .recovery
+                    .is_some_and(|(_, slot)| Some(slot) == self.journal.recovery_slot())
+                && !self.journal.locked())
+    }
+
+    pub fn recovered_client(&self) -> Option<u32> {
+        self.recovery.map(|(client, _)| client)
+    }
+
+    pub fn revoke_recovery(&mut self) {
+        if self.recovery.take().is_some() {
+            self.sensing.restored = false;
+            self.journal.invalidate_checklist();
+        }
+    }
+
+    /// Never call observe(Zone, true) for a pre-start map: it would arm
+    /// reminders, count a second entry and expose it to the model provider.
+    pub fn recover_field(&mut self, client: u32, id: String, area: String, level: u8, at: String) {
+        let Some(slot) = self.journal.recovery_slot() else {
+            return;
+        };
+        if self.sensing.status != "watching"
+            || self.sensing.manual
+            || self.sensing.loading
+            || !self.journal.restore_rows(&id, &area)
+        {
+            return;
+        }
+        self.recovery = Some((client, slot));
+        self.sensing.historical = true;
+        self.sensing.restored = !self.journal.locked();
+        self.last_field = Some(id);
+        self.in_field = true;
+        self.sensing.area = area;
+        self.sensing.area_level = level;
+        self.sensing.area_at = at;
+    }
+
     pub fn checklist(&self, now: u64) -> Option<crate::journal::MapChecklist> {
-        if !self.live_field() {
+        if !self.checklist_field() {
             return None;
         }
-        self.journal.checklist(now)
+        let mut map = self.journal.checklist(now)?;
+        map.client = self.recovered_client();
+        Some(map)
     }
 
     /// The first foreground check consumes the opportunity to announce a
@@ -195,7 +243,7 @@ impl<A: Adapter> Engine<A> {
         if log.status == "paused" {
             return ("paused", 0, 0);
         }
-        if log.status != "watching" || log.historical || log.manual {
+        if log.status != "watching" || (log.historical && self.recovery.is_none()) || log.manual {
             return ("waiting", 0, 0);
         }
         if log.loading {
@@ -207,7 +255,7 @@ impl<A: Adapter> Engine<A> {
         if matches!(self.location, Place::Town(_)) && self.automatic_place {
             return ("town", 0, 0);
         }
-        if !self.live_field() {
+        if !self.checklist_field() {
             return ("waiting", 0, 0);
         }
         if let Some(why) = self.journal.unavailable_reason(&log.area) {
@@ -232,7 +280,7 @@ impl<A: Adapter> Engine<A> {
     // Local UI only. Do not route these clicks through conversation actions
     // that cancel inference, stop speech, or switch the coaching topic.
     pub fn checklist_click(&mut self, token: crate::journal::ChecklistToken, now: u64) -> bool {
-        self.live_field() && self.journal.checklist_click(token, now)
+        self.checklist_field() && self.journal.checklist_click(token, now)
     }
 
     #[cfg(windows)]
@@ -245,6 +293,7 @@ impl<A: Adapter> Engine<A> {
             journal: crate::journal::Journal::new(game.atlas()),
             game,
             sensing: Sensing::default(),
+            recovery: None,
             last_field: None,
             in_field: false,
             automatic_place: false,
@@ -346,6 +395,7 @@ impl<A: Adapter> Engine<A> {
         self.review_sent = false;
     }
     fn forget_area(&mut self) {
+        self.revoke_recovery();
         #[cfg(windows)]
         {
             self.notices.pending = None;
@@ -391,7 +441,10 @@ impl<A: Adapter> Engine<A> {
     /// current slot or fresh identification after a login boundary. Never
     /// copy old click tokens, deadlines, manual reports or town triggers.
     fn confirmed(&mut self, retain_field: bool, t: u64) {
-        let field = if retain_field && self.live_field() {
+        let recovery = self
+            .recovery
+            .filter(|(_, slot)| Some(*slot) == self.journal.recovery_slot());
+        let field = if retain_field && (self.live_field() || recovery.is_some()) {
             self.last_field.take().map(|id| {
                 (
                     id,
@@ -405,6 +458,10 @@ impl<A: Adapter> Engine<A> {
         };
         self.clear_player();
         if let Some((id, area, at, level)) = field {
+            if let Some((client, _)) = recovery {
+                self.recover_field(client, id, area, level, at);
+                return;
+            }
             self.journal.visit(&id, &area, false, true, t);
             self.sensing.area = area;
             self.sensing.area_at = at;
@@ -484,6 +541,9 @@ impl<A: Adapter> Engine<A> {
         use Signal::*;
         let t = now - self.since;
         let movement = matches!(signal, Session | Travel | Uncertain | Zone { .. });
+        if movement {
+            self.revoke_recovery();
+        }
         let interrupt = movement && (live || self.automatic_place);
         if interrupt {
             self.speech = None;
@@ -664,7 +724,9 @@ impl<A: Adapter> Engine<A> {
                 } else if log.area.is_empty() {
                     "还没读到能确认的区域记录。下次切图时我再看。".into()
                 } else {
-                    let remark = if log.historical {
+                    let remark = if log.restored {
+                        "这是本次登录中、篝火启动前进入的地图，已核对并恢复本图清单。"
+                    } else if log.historical {
                         "这是监听前的记录，当前位置还要等下一次切图确认。"
                     } else {
                         "我看不到你在图里的具体位置。"
@@ -1039,6 +1101,7 @@ impl<A: Adapter> Engine<A> {
             self.last_tick = None;
         }
         if matches!(action, Town | Explore | Loading | Death) {
+            self.revoke_recovery();
             self.cloud.dialogue.discard_unanswered();
             #[cfg(windows)]
             {
@@ -1184,6 +1247,7 @@ impl<A: Adapter> Engine<A> {
                 self.ollama_history.clear();
                 self.journal.session_boundary();
                 self.journal.reset();
+                self.revoke_recovery();
                 self.sensing = Sensing {
                     status: self.sensing.status.clone(),
                     ..Sensing::default()
