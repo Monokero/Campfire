@@ -199,8 +199,8 @@ main .composer .entry > textarea {
 .hit-info b { color: var(--green); margin-right: 8px; font-weight: 400; }
 .chat-hits > p { padding-block: 24px; text-align: center; }
 .chat-archive > p { font-size: 12px; }
-.dialog-content:has(> aside) { gap: 8px; }
-.panel-dialog aside { --pad: 13px; width: 100%; border: 0; overflow: visible; }
+.dialog-content:has(> aside) { gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.panel-dialog aside { --pad: 13px; width: 100%; min-width: 0; border: 0; overflow: visible; }
 .panel-dialog aside .block { margin-inline: 0; }
 .panel-dialog aside .tasks:first-child { padding: 6px 0 0; }
 .panel-dialog aside .tasks:first-child .promise > summary { display: none; }
@@ -233,6 +233,7 @@ main .composer .entry > textarea {
 .tool-list > small { color: var(--faint); text-align: center; margin-top: 8px; }
 .panel-dialog .map-details { font-size: 12px; }
 .panel-dialog aside .atlas-summary .profile-entry { max-width: none; }
+.panel-dialog aside .profile-entry > span { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 @media (max-height: 560px) {
   .panel-dialog:has(.tool-list) .dialog-content { padding-block: 12px; gap: 8px; }
   .tool-list { gap: 0; }
