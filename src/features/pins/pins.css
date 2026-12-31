@@ -1,0 +1,193 @@
+/* Keep the shared dialog, controls, palette and keyboard affordances. */
+.panel-dialog:has(.pins-panel) {
+  width: 448px;
+  max-width: calc(100vw - 28px);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+.panel-dialog:has(.pins-panel) .dialog-content {
+  max-height: calc(100dvh - 26px);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 16px;
+}
+.panel-dialog:has(.pins-panel) .dialog-head h2 svg { color: var(--warm); }
+.pins-panel, .pins-compose, .pins-editor, .pins-adjustments {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+.pins-panel {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  margin: -5px;
+  padding: 5px;
+}
+.pins-panel input[type="file"] { display: none; }
+.pins-panel textarea { font-size: 14px; line-height: 1.65; }
+.pins-panel button, .pins-panel select { font-size: 13px; }
+.pins-panel .pins-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pins-panel .pins-tools > .primary { margin-left: 6px; }
+.pins-panel select {
+  font-family: inherit;
+  appearance: auto;
+  border-radius: 7px;
+  padding: 5px 6px;
+  min-height: 32px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.pins-panel select:focus-visible, .pins-panel input[type="range"]:focus-visible {
+  outline: 2px solid var(--warm);
+  outline-offset: 2px;
+}
+.pins-panel .pins-compose .pins-tools select { margin-left: auto; }
+.pins-panel .pins-adjustments > .pins-tools, .pins-list > .pins-tools { justify-content: space-between; }
+.pins-panel .pins-editor .pins-tools select { margin-right: auto; }
+.pins-panel .pins-editor .pins-adjustments select { margin: 0; }
+.pins-panel .pins-adjustments {
+  padding: 12px;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.pins-panel .pins-adjustments label {
+  display: grid;
+  grid-template-columns: 56px 1fr 40px;
+  gap: 10px;
+  align-items: center;
+  color: var(--muted);
+}
+.pins-panel .pins-adjustments output { text-align: right; font-variant-numeric: tabular-nums; }
+.pins-panel .pins-adjustments input[type="range"] {
+  display: block;
+  padding: 0;
+  margin: 0;
+  height: 20px;
+  accent-color: var(--warm);
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.pins-panel .pins-switch button { min-height: 30px; border-radius: 7px 0 0 7px; padding: 4px 11px; }
+.pins-panel .pins-switch button + button { border-radius: 0 7px 7px 0; margin-left: -1px; }
+.pins-panel .pins-sample {
+  position: relative;
+  height: 120px;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  border-radius: 8px;
+  border: 6px solid transparent;
+  background: var(--hover);
+  overflow: hidden;
+}
+.pins-panel .pins-sample > div {
+  position: absolute;
+  padding: 6px;
+  background: var(--base);
+  border-radius: 6px;
+  border: 1px solid var(--faint);
+  max-width: 54%;
+  max-height: 78%;
+  cursor: grab;
+  overflow: hidden;
+}
+.pins-panel .pins-sample:active, .pins-panel .pins-sample > div:active { cursor: grabbing; }
+.pins-panel .pins-sample span {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  white-space: pre-line;
+  overflow: hidden;
+}
+.pins-panel .pins-sample span::before { content: '•'; color: var(--warm); margin-right: 5px; }
+.pins-panel .pins-sample canvas { max-height: 72px; }
+.pins-panel .pins-draft {
+  position: relative;
+  padding: 10px 40px;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.pins-panel .pins-draft .icon-button { position: absolute; top: 5px; right: 5px; }
+.pins-panel canvas { display: block; margin: auto; max-width: 100%; max-height: 112px; object-fit: contain; }
+.pins-panel p, .pins-panel small { font-size: 12px; color: var(--muted); line-height: 1.55; }
+.pins-panel .pins-notice { color: var(--green); }
+.pins-panel .pins-error { color: var(--warm); }
+.pins-panel .pins-list { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 3px; }
+.pins-panel .pins-list ul { margin: 0; padding: 0; list-style: none; }
+.pins-panel .pins-list li { display: grid; gap: 8px; padding: 8px 0; }
+.pins-panel .pins-list li:last-child { padding-bottom: 0; }
+.pins-panel .pins-summary { flex: 1; min-width: 0; }
+.pins-panel .pins-list strong { font-size: 13px; font-weight: 550; }
+.pins-panel .pins-summary strong { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.pins-panel .pins-summary small { display: block; margin-top: 3px; }
+.pins-panel .pins-thumb { width: 56px; margin-right: 6px; border-radius: 5px; overflow: hidden; }
+.pins-panel .pins-thumb canvas { max-height: 42px; }
+.pins-panel .pins-full { font-size: 12px; color: var(--muted); }
+.pins-panel .pins-full summary { min-height: 20px; cursor: pointer; padding: 0; }
+.pins-panel .pins-full > div {
+  margin: 5px 0;
+  padding: 10px;
+  background: var(--base);
+  border-radius: 7px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  line-height: 1.65;
+}
+.pins-panel .pins-row-actions { flex-shrink: 0; gap: 0; }
+.pins-panel .pins-row-actions svg { width: 16px; height: 16px; }
+.pins-quick.icon-button {
+  min-width: 24px;
+  min-height: 24px;
+  height: 24px;
+  padding: 3px;
+  margin: -3px 0;
+  color: var(--faint);
+}
+.pins-quick.icon-button svg { width: 15px; height: 15px; }
+.pins-quick.icon-button:enabled:hover { color: var(--warm); }
+.pins-feedback {
+  position: fixed;
+  z-index: 50;
+  bottom: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 15px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--hover);
+  box-shadow: 0 4px 16px #0005;
+  pointer-events: none;
+  font-size: 13px;
+}
+@media (max-width: 420px) {
+  .pins-panel .pins-tools { flex-wrap: wrap; }
+  .panel-dialog:has(.pins-panel) .dialog-content { padding: 14px; }
+}
+
+@media (max-height: 590px) {
+  .panel-dialog:has(.pins-panel) .dialog-content { padding: 12px 16px; gap: 10px; }
+  .pins-panel, .pins-compose, .pins-editor { gap: 7px; }
+  .pins-panel textarea { height: 50px; line-height: 18px; padding: 6px 10px; }
+  .pins-panel .pins-adjustments { padding: 8px 10px; gap: 5px; }
+  .pins-panel .pins-adjustments input[type="range"] { height: 16px; }
+  .pins-panel .pins-sample { height: 62px; border-width: 3px; }
+  .pins-panel .pins-sample > div { padding: 4px; }
+  .pins-panel .pins-sample span { -webkit-line-clamp: 1; }
+  .pins-panel .pins-sample canvas { max-height: 32px; }
+  .pins-panel .pins-draft canvas { max-height: 48px; }
+}
