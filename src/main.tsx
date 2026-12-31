@@ -18,8 +18,8 @@ import { VoiceInput } from './features/voice'
 import './theme.css'
 import './shell.css'
 import { usePerception } from './features/perception'
-import { wantsSearch, type Material as AdvisorMaterial } from './features/advisor/api'
 import type { Ticket as TacticsCrop } from './features/tactics/crop'
+import { searchIntent, type Material as AdvisorMaterial } from './features/advisor/api'
 import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
 import { PinAction, PinsPanel } from './features/pins'
@@ -275,14 +275,31 @@ function Conversation({ s, send, open, modal, close }: PaneProps & { open: Expan
       document.removeEventListener('keydown', escape)
     }
   }, [ideas])
-  const ask = () => {
+  const review = useRef(0)
+  useEffect(() => () => { review.current++ }, [scope])
+  const ask = async () => {
     if (input.trim() && !s.thinking) {
-      if(ordinary.current!==input && wantsSearch(input)) {
-        stage({scope,query:input.trim()});open('advisor');return
+      const serial=++review.current
+      const text=input.trim()
+      const intent=ordinary.current!==input && searchIntent(text)
+      if(intent) {
+        const result=s.chat && await chat(s.chat.revision,{op:'review',scope,text}).catch(()=>undefined)
+        if(serial!==review.current || field.current?.value!==input || document.querySelector('dialog[open]'))return
+        if(!result || result.chat?.local_command===undefined || sceneScope(result)!==scope) {
+          tell('未确认当前话题，没有发送。请稍后重试。')
+          return
+        }
+        if(!result.chat.local_command) {
+          if(intent==='declined') {
+            tell('未联网，也没有发送给模型。')
+            return
+          }
+          stage({scope,query:text});open('advisor');return
+        }
       }
       ordinary.current=''
-      if (s.chat && !external.current) send({ op: 'typed', scope, text: input.trim() })
-      else send('say', input.trim())
+      if (s.chat) send({ op: external.current?'external':'typed', scope, text })
+      else send('say', text)
       external.current = false
       setInput('')
     }
@@ -319,6 +336,7 @@ function Conversation({ s, send, open, modal, close }: PaneProps & { open: Expan
             maxLength={320}
             aria-label="和篝火说话"
             onChange={(e) => {
+              review.current++
               ordinary.current=''
               const blocked = /sk-[a-z0-9_-]{8,}/i.test(e.target.value)
               if (blocked || !e.target.value) external.current = false

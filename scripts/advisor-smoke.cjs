@@ -173,7 +173,7 @@ async function run(){
   assert.equal(calls.length,0)
   await ipc({type:'clear'})
   page=await qa.open({width:440,height:460})
-  await page.exposeFunction('advisorPoll',()=>ipc({type:'state'},'',null,'action'))
+  await page.exposeFunction('advisorDispatch',action=>ipc(action,'',null,'action'))
   await page.exposeFunction('advisorBridge',async(cmd,{scope,op,image})=>{
     try {
       if (cmd === 'tactics_request') {
@@ -194,7 +194,7 @@ async function run(){
     let pending
     window.__TAURI_INTERNALS__.invoke=async(cmd,args)=>{
       if(pending)await pending
-      if(cmd==='dispatch'&&args?.action?.type==='state')return window.advisorPoll()
+      if(cmd==='dispatch')return window.advisorDispatch(args.action)
       if(cmd==='advisor_request'&&args?.image){
         try{return await (pending=window.advisorBridge(cmd,args))}finally{pending=null}
       }
@@ -359,6 +359,45 @@ async function run(){
   assert.equal(await question.inputValue(),'过期后继续修改')
   assert.equal(count,calls.length)
   await click('关闭图文顾问')
+  const askChat=async message=>{await input.fill(message);await input.press('Enter')}
+  const current=()=>ipc({type:'state'},'',null,'action')
+  const reminder='去论坛查一下火焰攻略'
+  for(const prefix of ['回城提醒我','回城记得']){
+    await askChat(prefix+reminder)
+    await waitUntil(async()=> (await current()).note===reminder)
+    assert.equal(await box('公开检索词').count(),0)
+    await ipc({type:'note',value:''},'',null,'action')
+  }
+  await askChat('回城记得别去论坛查攻略')
+  await waitUntil(async()=> (await current()).note==='别去论坛查攻略')
+  await ipc({type:'note',value:''},'',null,'action')
+  for(const prefix of ['帮我记一下，','记一下']){
+    await askChat(prefix+reminder)
+    await page.locator('.tool-reply').filter({hasText:'已贴临时便签'}).waitFor()
+    await askChat('收起')
+    await page.locator('.tool-reply').filter({hasText:'已收起'}).waitFor()
+  }
+  await askChat('不要帮我去论坛查攻略')
+  await page.locator('.tool-reply').filter({hasText:'未联网'}).waitFor()
+  assert.equal(await box('公开检索词').count(),0)
+  await input.fill('')
+  for(const phrase of ['回城记得'+reminder,'帮我记一下'+reminder,'已领','贴右边','贴出下一步','下一步追什么？','把我接下来要追的三个属性贴在右边']){
+    await input.dispatchEvent('paste')
+    await askChat(phrase)
+    await waitUntil(async()=> (await current()).history.at(-2)?.text===phrase)
+    const check=await current()
+    assert.match(check.history.at(-1).text,/未执行指令/)
+    assert.equal(check.note,'')
+  }
+  for (const cmd of ['下一步追什么？','贴出目标属性']) {
+    await askChat(cmd)
+    await page.locator('.tool-reply').filter({hasText:'请先在角色档案中确认本人'}).waitFor()
+  }
+  await askChat('帮我去论坛查攻略')
+  await box('公开检索词').waitFor()
+  await click('关闭图文顾问')
+  assert.equal(calls.length,count)
+  console.log('PASS both local reminder and memo forms, negation, clipboard exclusion, real search opens a draft only')
   await page.close()
   page=undefined
   const stale=(await ipc(search)).plan.id

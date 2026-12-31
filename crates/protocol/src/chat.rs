@@ -21,8 +21,17 @@ pub enum Operation {
     Say {
         text: String,
     },
+    // A read-only classification before offering the advisor's search UI.
+    Review {
+        scope: String,
+        text: String,
+    },
+    // Keep the untrusted origin of pasted and dictated text even when edited.
+    External {
+        scope: String,
+        text: String,
+    },
     // Only hand-entered prompts are eligible for the local action grammar.
-    // Pasted text, edited voice drafts and external material use Say instead.
     Typed {
         scope: String,
         text: String,
@@ -45,6 +54,8 @@ pub struct State {
     pub results: Option<Vec<Hit>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feedback: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_command: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

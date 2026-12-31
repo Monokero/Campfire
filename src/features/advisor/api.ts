@@ -69,10 +69,12 @@ export async function stageAdvisorCrop(scope: string, data: ImageData, until: nu
   return {kind:'crop',ticket:result.ticket,until}
 }
 
-// Intention changes only which draft to show. Never start a search from chat.
-export const wantsSearch = (q: string) =>
-  !/^(?:记下|回城提醒|帮我记|提醒|不要联网|别联网|不用联网)/.test(q.trim())
-  && /联网(?:检索|搜索|搜|查|看|找)|(?:网上|上网|全网|攻略站|攻略网站|百度|必应|论坛).{0,16}(?:搜|查|看|爬|找|检索|攻略|搜索)|(?:搜搜|搜一下|搜一搜|搜索|爬一下|爬取|检索|查一下).{0,24}(?:资料|攻略|网站|最新|流派|版本|论坛|网页)|(?:去|找|看看|搜|爬).{0,8}攻略(?:网)?站/.test(q)
+// This is only a hint. Rust classifies the original input as a command first.
+export function searchIntent(q:string) {
+  const search=/联网(?:检索|搜索|搜|查|看|找)|(?:网上|上网|全网|攻略站|攻略网站|百度|必应|论坛).{0,16}(?:搜|查|看|爬|找|检索|攻略|搜索)|(?:搜搜|搜一下|搜一搜|搜索|爬一下|爬取|检索|查一下).{0,24}(?:资料|攻略|网站|最新|流派|版本|论坛|网页)|(?:去|找|看看|搜|爬).{0,8}攻略(?:网)?站/.test(q)
+  if ((search||/联网|上网/.test(q))&&/(?:不要|不用|不必|不想|不许|无需|不需要|禁止|请勿|取消|先不|别).{0,12}(?:联网|上网|论坛|网页|网站|检索|查|搜|爬)/.test(q))return 'declined'
+  return search ? 'preview' : undefined
+}
 export function keywords(q:string) {
   const parts=q.split(/[？?！!。\n]/).map(x=>x.trim()).filter(Boolean)
   const first=parts[0] ?? q

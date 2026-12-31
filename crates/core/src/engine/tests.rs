@@ -4,6 +4,102 @@ use Action::*;
 fn game() -> Engine<Poe2> {
     Engine::new(Poe2)
 }
+#[cfg(windows)]
+#[test]
+fn advisor_review_uses_the_command_parsers_and_is_read_only() {
+    use campfire_protocol::chat::{Command, Operation};
+    let e = game();
+    let review = |text: &str, scope: String| {
+        e.review_local(&Action::Chat(Command {
+            revision: e.threads.revision,
+            operation: Operation::Review {
+                scope,
+                text: text.to_string(),
+            },
+        }))
+    };
+    for text in [
+        "回城提醒我去论坛查一下火焰攻略",
+        "回城记得去论坛查一下火焰攻略",
+        "回城记得不要联网查攻略！",
+        "记一下，去论坛查攻略",
+        "帮我记一下去攻略站搜双持",
+        "这张图还有什么没做？",
+        "这张地图还有什么没拿？",
+        "当前地图还有什么没做",
+        "看看装备",
+        "看刚复制的装备",
+        "帮我看看我刚复制的这件装备",
+        "贴右边",
+        "贴到左边",
+        "把刚才那条贴上去",
+        "把这三条属性留下",
+        "留下这三条属性",
+        "贴出下一步",
+        "下一步追什么？",
+        "把我接下来要追的三个属性贴在右边",
+        "贴出目标属性",
+        "收起来",
+        "全部收起来",
+        "把刚才那个收起来",
+        "进图",
+        "我进图了",
+        "出发",
+        "我在野外",
+        "回城",
+        "我回城了",
+        "回城了",
+        "回来了",
+        "读图",
+        "换图",
+        "换图了",
+        "又死了",
+        "我死了",
+        "阵亡",
+        "又没了",
+        "已领",
+        "已经领了",
+        "我拿了",
+        "拿了",
+        "领了",
+        "没领",
+        "我没拿",
+        "未领",
+        "还没领",
+        "我想自己试试",
+        "我自己试试",
+        "安静",
+        "先别说了",
+        "继续",
+        "恢复",
+        "恢复提醒",
+        "再提示一点",
+        "下一步",
+        "然后呢",
+        "告诉我答案",
+        "直接说",
+        "直接告诉我",
+        "帮我看看",
+        "提示",
+        "帮帮我",
+    ] {
+        assert_eq!(review(text, e.scene_scope()), Some(true), "{text}");
+    }
+    for text in [
+        "帮我去论坛查攻略",
+        "不要贴右边",
+        "贴右边？",
+        "别贴出下一步",
+        "贴出目标属性？",
+        "攻略里写了回城记得搜论坛",
+        "不要帮我记一下去论坛查攻略",
+        "帮我看看刚才论坛的装备攻略",
+    ] {
+        assert_eq!(review(text, e.scene_scope()), Some(false), "{text}");
+    }
+    assert_eq!(review("已领", "expired".into()), None);
+    assert!(e.note.is_empty() && e.history.len() == 1);
+}
 #[test]
 fn misplaced_keys_stay_out_of_history_model_and_notes() {
     let mut e = game();
