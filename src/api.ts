@@ -59,7 +59,7 @@ export type ChatCommand =
   | { op: 'new' | 'hint' | 'more' | 'answer' }
   | { op: 'open'; id: number }
   | { op: 'say' | 'find'; text: string }
-  | { op: 'typed'; scope: string; text: string }
+  | { op: 'typed' | 'review' | 'external'; scope: string; text: string }
   | { op: 'local'; scope: string; action: LocalIntent }
 export type LocalIntent =
   | { type: 'map_todo' | 'read_item' }
@@ -71,7 +71,7 @@ export const chat = (revision: number, operation: ChatCommand) =>
 export type PriorityPrefs = { recommended: boolean; optional: boolean; exploration: boolean }
 export type Character = { name: string; class: string; level: number }
 export type Session = {
-  chat?: { active: number; revision: number; empty: boolean; results?: ChatHit[]; feedback?: string } | null
+  chat?: { active: number; revision: number; empty: boolean; results?: ChatHit[]; feedback?: string; local_command?: boolean } | null
   perception?: import('./features/perception').PerceptionSignal | null
   deepseek?: {
     enabled: boolean

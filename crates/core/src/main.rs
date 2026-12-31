@@ -288,6 +288,8 @@ fn serve(inherit: bool) -> io::Result<()> {
                         speaker.stop();
                     }
                     #[cfg(windows)]
+                    let local_command = engine.review_local(&action);
+                    #[cfg(windows)]
                     let feedback = engine.manual_tool(&mut action, pins.as_ref(), &perception, now);
                     #[cfg(windows)]
                     if controls.handle(&mut action) {
@@ -300,7 +302,8 @@ fn serve(inherit: bool) -> io::Result<()> {
                         Action::State
                             | Action::ClearContext
                             | Action::Chat(campfire_protocol::chat::Command {
-                                operation: campfire_protocol::chat::Operation::Find { .. },
+                                operation: campfire_protocol::chat::Operation::Find { .. }
+                                    | campfire_protocol::chat::Operation::Review { .. },
                                 ..
                             })
                     ) {
@@ -325,6 +328,7 @@ fn serve(inherit: bool) -> io::Result<()> {
                     #[cfg(windows)]
                     if let Some(chat) = &mut snapshot.chat {
                         chat.feedback = feedback;
+                        chat.local_command = local_command;
                     }
                     #[cfg(windows)]
                     {

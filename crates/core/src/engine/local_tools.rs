@@ -8,15 +8,42 @@ use campfire_protocol::{
     voice_input::{LocalAction, Side, Target},
 };
 
+fn keyboard_intent(text: &str) -> Option<LocalAction> {
+    let plain = text.trim();
+    voice_input::command(plain.trim_end_matches(['?', '？']))
+        .filter(|cmd| !plain.ends_with(['?', '？']) || matches!(cmd, LocalAction::MapTodo {}))
+}
 impl<A: Adapter> Engine<A> {
     pub fn map_epoch(&self) -> u64 {
         self.notices.epoch
     }
 
+    // Never try a local action to discover whether a search-looking string is
+    // a command. Use the very same parsers as the normal, trusted input path.
+    fn local_command(&self, text: &str) -> bool {
+        self.game.parse(text).is_some() || keyboard_intent(text).is_some()
+    }
+
+    pub fn review_local(&self, action: &Action) -> Option<bool> {
+        let Action::Chat(cmd) = action else {
+            return None;
+        };
+        let Operation::Review { scope, text } = &cmd.operation else {
+            return None;
+        };
+        if cmd.revision != self.threads.revision
+            || *scope != self.scene_scope()
+            || text.chars().count() > 320
+        {
+            return None;
+        }
+        Some(self.local_command(text.trim()))
+    }
+
     // Consume a keyboard action or a reviewed local suggestion once. Only
     // ordinary, non-command typed questions may proceed to the chat engine.
     pub fn manual_tool(
-        &self,
+        &mut self,
         action: &mut Action,
         pins: Option<&pins::Pins>,
         perception: &perception::Controller,
@@ -26,7 +53,9 @@ impl<A: Adapter> Engine<A> {
             return None;
         };
         let scope = match &cmd.operation {
-            Operation::Typed { scope, .. } | Operation::Local { scope, .. } => scope,
+            Operation::Typed { scope, .. }
+            | Operation::Local { scope, .. }
+            | Operation::External { scope, .. } => scope,
             _ => return None,
         };
         if cmd.revision != self.threads.revision || *scope != self.scene_scope() {
@@ -34,13 +63,29 @@ impl<A: Adapter> Engine<A> {
             return None;
         }
         let intent = match &mut cmd.operation {
+            Operation::External { text, .. } => {
+                let input = text.trim().chars().take(320).collect::<String>();
+                if campfire_protocol::credential::looks_like_key(&input)
+                    || !self.local_command(&input)
+                {
+                    cmd.operation = Operation::Say { text: input };
+                } else {
+                    // External text is data, even when it is an exact match
+                    // for a private reminder, checklist update or pin command.
+                    let t = now.saturating_sub(self.since);
+                    super::record(&mut self.history, t, "user", &input);
+                    super::record(
+                        &mut self.history,
+                        t,
+                        "evidence",
+                        "这是粘贴或转写的文字，未执行指令，也没有发送给模型。需要操作时请手动输入。",
+                    );
+                    *action = Action::State;
+                }
+                return None;
+            }
             Operation::Typed { text, .. } => {
-                let plain = text.trim();
-                let Some(intent) = voice_input::command(plain.trim_end_matches(['?', '？']))
-                    .filter(|cmd| {
-                        !plain.ends_with(['?', '？']) || matches!(cmd, LocalAction::MapTodo {})
-                    })
-                else {
+                let Some(intent) = keyboard_intent(text) else {
                     cmd.operation = Operation::Say {
                         text: std::mem::take(text),
                     };
