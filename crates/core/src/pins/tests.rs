@@ -311,6 +311,20 @@ fn authenticated_transport_survives_late_uploads_and_windowless_calls() {
             .iter()
             .all(|p| p.visibility == Visibility::Hidden)
     );
+    pins.show_at(
+        scope,
+        Payload::Text {
+            text: "明确指定右上".into(),
+        },
+        Side::Right,
+        0,
+    )
+    .unwrap();
+    let Reply::State { state } = talk(scope, Operation::List, &[]).0 else {
+        panic!()
+    };
+    assert_eq!(state.items[0].style.y, 0);
+    assert!(!state.items[0].style.automatic);
     assert_eq!(fs::read_dir(&fixture).unwrap().count(), 1);
     drop(pins);
     assert_eq!(fs::read_dir(&fixture).unwrap().count(), 0);
@@ -406,4 +420,78 @@ fn transient_feedback_expires_and_does_not_steal_the_last_pin_target() {
     assert!(s.notice.is_some());
     s.expire(now + Duration::from_secs(4));
     assert!(!s.active());
+}
+
+#[test]
+fn game_hud_defaults_do_not_override_desktop_top_or_manual_coordinates() {
+    let base = Style::default();
+    assert!(base.auto_game());
+    assert_eq!(base.y, 40);
+    for (w, h, dpi) in [
+        (950, 560, 96),
+        (1280, 720, 120),
+        (1366, 768, 144),
+        (1920, 1080, 168),
+        (2560, 1440, 192),
+        (3840, 2160, 240),
+    ] {
+        let bounds = Area {
+            x: -w,
+            y: -105,
+            width: w,
+            height: h,
+        };
+        let margin = layout::px(12, dpi);
+        let card_h = layout::px(70, dpi);
+        for side in [Side::Left, Side::Right] {
+            let style = Style { side, ..base };
+            let pin = bounds.place(220, card_h, dpi, style, &[]).unwrap();
+            assert_eq!(pin.y, bounds.y + h * 40 / 100);
+            let mut stack = Vec::new();
+            for _ in 0..6 {
+                let Some(r) = bounds.place(220, card_h, dpi, style, &stack) else {
+                    break;
+                };
+                assert_eq!(r.x, pin.x);
+                assert!(r.y >= bounds.y + margin);
+                assert!(r.y + r.height <= bounds.y + h * 78 / 100);
+                if side == Side::Right {
+                    assert!(r.y >= bounds.y + h * 30 / 100);
+                }
+                stack.push(r);
+            }
+            assert!(stack.len() >= 2);
+            for explicit in [
+                Style { y: 0, ..style },
+                Style { y: 100, ..style },
+                Style {
+                    automatic: false,
+                    ..style
+                },
+                Style {
+                    x: Some(83),
+                    ..style
+                },
+                Style {
+                    desktop: true,
+                    y: 28,
+                    ..style
+                },
+                Style {
+                    desktop: true,
+                    y: 100,
+                    ..style
+                },
+            ] {
+                let r = bounds.place(220, card_h, dpi, explicit, &[]).unwrap();
+                assert_eq!(
+                    r.y,
+                    bounds.y + margin + (h - margin * 2 - card_h) * i32::from(explicit.y) / 100
+                );
+                let moved = bounds.place(220, card_h, dpi, explicit, &[r]).unwrap();
+                assert!(!moved.overlaps(r, layout::px(8, dpi)));
+            }
+        }
+        assert!(bounds.place(w + 1, card_h, dpi, base, &[]).is_none());
+    }
 }

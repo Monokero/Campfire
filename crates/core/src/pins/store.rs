@@ -133,7 +133,6 @@ impl Store {
             id: self.next,
             content: Content::Text(text.to_owned()),
             style: Style {
-                y: 8,
                 scale: 90,
                 ..Style::default()
             },

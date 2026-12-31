@@ -207,6 +207,30 @@ impl Pins {
             side,
             ..Style::default()
         };
+        self.place(scope, payload, style)
+    }
+
+    /// Use only for an explicitly chosen vertical position (top = 0).
+    pub fn show_at(
+        &self,
+        scope: &str,
+        payload: Payload,
+        side: Side,
+        y: u8,
+    ) -> Result<(), &'static str> {
+        self.place(
+            scope,
+            payload,
+            Style {
+                side,
+                y,
+                automatic: false,
+                ..Style::default()
+            },
+        )
+    }
+
+    fn place(&self, scope: &str, payload: Payload, style: Style) -> Result<(), &'static str> {
         self.shared
             .apply(scope, Operation::Show { payload, style }, None, None)
             .map(|_| ())

@@ -78,11 +78,11 @@ async function bridge(page) {
   })
 }
 
-async function pasteImage(page) {
-  return page.evaluate(async () => {
+async function pasteImage(page, width = 320, height = 134) {
+  return page.evaluate(async ({ width, height }) => {
     const c = document.createElement('canvas')
-    c.width = 320
-    c.height = 134
+    c.width = width
+    c.height = height
     const g = c.getContext('2d')
     g.fillStyle = '#172635'
     g.fillRect(0,0,c.width,c.height)
@@ -102,19 +102,20 @@ async function pasteImage(page) {
     )
     if (!suppressed) throw new Error('Paste handler did not accept the synthetic image')
     return c.toDataURL().split(',')[1]
-  })
+  }, { width, height })
 }
 
 // The native unit test records its own premultiplied DIB and exact physical
 // coordinates. Present those pixels over a labeled synthetic background with
 // the actual checklist fixture. This is not a capture of a running game.
-async function composite(page) {
-  const metadata = path.join(output, 'hidden-native.json')
+async function composite(page, label = '') {
+  const folder = path.join(output, label)
+  const metadata = path.join(folder, 'hidden-native.json')
   if (!fs.existsSync(metadata)) return
-  const { cards, reserved } = JSON.parse(fs.readFileSync(metadata))
+  const { cards, reserved, width = 1366, height = 768 } = JSON.parse(fs.readFileSync(metadata))
   for (const card of cards) {
     assert.match(card.file, /^pin-\d+\.bgra$/)
-    const bgra = fs.readFileSync(path.join(output, card.file))
+    const bgra = fs.readFileSync(path.join(folder, card.file))
     assert.equal(bgra.length, card.rect[2] * card.rect[3] * 4)
     const rgba = Buffer.alloc(bgra.length)
     for (let i = 0; i < bgra.length; i += 4) {
@@ -126,8 +127,9 @@ async function composite(page) {
     card.image = rgba.toString('base64')
   }
   const panel = fs.readFileSync(path.join(qa.dir, 'panel.bmp')).toString('base64')
-  await page.setViewportSize({ width: 1366, height: 768 })
-  await page.evaluate(async ({ cards, panel, reserved }) => {
+  await page.setViewportSize({ width, height })
+  await page.evaluate(async ({ cards, panel, reserved, label }) => {
+    document.getElementById('evidence')?.remove()
     const stage = document.createElement('div')
     stage.id = 'evidence'
     stage.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#283744;overflow:hidden'
@@ -142,6 +144,17 @@ async function composite(page) {
     title.textContent = '篝火　·　原生贴屏自测　 /　隐藏窗口绘制结果，背景为示意'
     title.style.cssText = 'position:absolute;left:26px;top:26px;color:#eeeae3;font-size:15px'
     stage.appendChild(title)
+    if (label) {
+      for (const [caption, position] of [
+        ['小地图预留区', 'right:0;top:0;width:24%;height:30%;border-bottom:1px dashed #ffcf9a82'],
+        ['技能与生命预留区', 'left:0;bottom:0;width:100%;height:22%;border-top:1px dashed #ffcf9a82'],
+      ]) {
+        const zone = document.createElement('div')
+        zone.textContent = caption
+        zone.style.cssText = 'position:absolute;color:#fff7e9;opacity:.8;font-size:14px;line-height:1.5;padding:20px;text-align:right;' + position
+        stage.appendChild(zone)
+      }
+    }
     function place(node, [x, y, width, height]) {
       node.style.cssText = 'position:absolute;left:' + x + 'px;top:' + y + 'px;width:' + width + 'px;height:' + height + 'px'
       stage.appendChild(node)
@@ -158,9 +171,9 @@ async function composite(page) {
       canvas.getContext('2d').putImageData(new ImageData(pixels, canvas.width, canvas.height), 0, 0)
       place(canvas, rect)
     }
-  }, { cards, panel, reserved })
-  await page.screenshot({ path: path.join(output, 'native-pins.png') })
-  console.log('PASS: native hidden DIB samples + synthetic backdrop + real checklist fixture')
+  }, { cards, panel, reserved, label })
+  await page.screenshot({ path: path.join(folder, 'native-pins.png') })
+  console.log('PASS: native hidden DIB samples + synthetic backdrop + real checklist fixture', label)
 }
 
 async function run() {
@@ -203,6 +216,8 @@ async function run() {
   await first.locator('.pins-quick').click()
   await page.locator('.pins-feedback').filter({ hasText: '回到游戏可见' }).waitFor()
   assert.equal((await pins())[0].text, snippet)
+  assert.equal((await pins())[0].style.y, 40)
+  assert.equal((await pins())[0].style.automatic, true)
   console.log('PASS: selected message excerpt and quick-pin feedback')
   await openPins()
   const rows = page.locator('.pins-list li')
@@ -210,10 +225,27 @@ async function run() {
   await button('删除贴条').click()
   await rows.first().waitFor({ state: 'detached' })
   const text = page.getByRole('textbox', { name: '贴屏文字' })
+  for (const [width, height] of [[1366, 768], [1920, 1080]]) {
+    await pasteImage(page, width, height)
+    await page.locator('.pins-draft canvas').waitFor()
+    const size = await page.locator('.pins-draft canvas').evaluate(c => [c.width, c.height])
+    assert.deepEqual(size, width > 1600 ? [1600, 900] : [width, height])
+    await page.locator('.pins-compose > .pins-tools > .primary').click()
+    await page.locator('.pins-thumb canvas').waitFor({ timeout: 15000 })
+    for (let i = 0; i < 30 && (await pins())[0].visibility !== 'visible'; i++) await delay(100)
+    const screenshot = (await pins())[0]
+    assert.equal(screenshot.style.y, 40)
+    assert.equal(screenshot.style.automatic, true)
+    assert.equal(screenshot.visibility, 'visible')
+    await button('删除贴条').click()
+    await rows.first().waitFor({ state: 'detached' })
+    console.log('PASS: first right-side pin for a synthetic screenshot', width + 'x' + height, 'staged', size.join('x'))
+  }
   await text.fill('下一件装备优先找\n① 闪电抗性　② 生命\n③ 攻击速度')
   await shot('compose')
   await page.getByRole('combobox', { name: '显示范围' }).selectOption('desktop')
   await button('位置、大小和时长').click()
+  assert.equal(await page.getByRole('slider', { name: '垂直位置' }).inputValue(), '28')
   await page.getByRole('combobox', { name: '保留时长' }).selectOption('0')
   await page.getByRole('slider', { name: '垂直位置' }).fill('68')
   await page.getByRole('slider', { name: '缩放' }).fill('120')
@@ -323,6 +355,9 @@ async function run() {
   console.log('PASS: selected file, invalid SVG rejection, synthetic plain paste, reset and stale-scope rejection')
   await button('关闭图文贴屏').click()
   await composite(page)
+  for (const label of ['voice-1280x720','voice-1366x768','voice-1920x1080','voice-2560x1440']) {
+    await composite(page, label)
+  }
   assert.deepEqual(qa.errors, [])
 }
 
