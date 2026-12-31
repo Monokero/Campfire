@@ -152,6 +152,8 @@ pub struct Campaign {
     pub identity_source: String,
     pub can_delete: bool,
     pub delete_error: bool,
+    pub tools_ready: bool,
+    pub cleanup_pending: bool,
     pub explicit_creation: bool,
     pub revision: u32,
     pub locked: bool,

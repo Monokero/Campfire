@@ -2,6 +2,7 @@
 //! startup can resume a bound identity only after the adapter verifies a live login.
 use super::*;
 use campfire_protocol::{Character, Profile};
+use std::collections::BTreeSet;
 
 const LIMIT: usize = 256;
 const SUGGESTIONS: usize = 12;
@@ -35,6 +36,13 @@ pub(super) struct Save {
     pub auto_switch: bool,
     #[serde(default)]
     pub people: BTreeMap<u16, Character>,
+    // A key belongs to one binding, never to a slot number or a name.
+    // Old saves acquire one lazily after the first confirmed activation.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    local_keys: BTreeMap<u16, String>,
+    // Durable deletion queue. No name or other character data is retained.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) retired_keys: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     removed: std::collections::BTreeSet<u16>,
     #[serde(default)]
@@ -51,6 +59,8 @@ impl Default for Save {
             slots: vec![BTreeMap::new(); 3],
             auto_switch: true,
             people: BTreeMap::new(),
+            local_keys: BTreeMap::new(),
+            retired_keys: BTreeSet::new(),
             removed: Default::default(),
             explicit_creation: false,
             resume: None,
@@ -59,11 +69,37 @@ impl Default for Save {
 }
 
 impl Save {
+    fn valid_keys(&self) -> bool {
+        let mut distinct = HashSet::new();
+        self.local_keys.keys().all(|p| self.people.contains_key(p))
+            && self
+                .local_keys
+                .values()
+                .chain(&self.retired_keys)
+                .all(|id| {
+                    id.len() == 32
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                        && distinct.insert(id)
+                })
+    }
+
+    fn unlink(&mut self, profile: u16) -> Option<Character> {
+        let actor = self.people.remove(&profile)?;
+        if let Some(id) = self.local_keys.remove(&profile) {
+            self.retired_keys.insert(id);
+        }
+        Some(actor)
+    }
+
     pub fn valid(&self, version: u8) -> bool {
         let size = self.slots.len();
         let mut known = HashSet::new();
         (3..=LIMIT).contains(&size)
-            && (version == 3 || (size == 3 && self.people.is_empty()))
+            && (version == 3
+                || (size == 3 && self.people.is_empty() && self.retired_keys.is_empty()))
+            && self.valid_keys()
             && (1..=size).contains(&(self.profile as usize))
             && !self.removed.contains(&self.profile)
             && self.removed.iter().all(|p| {
@@ -164,12 +200,43 @@ impl Journal {
         self.save.auto_switch && !self.identity.confirmed && !self.name().is_empty()
     }
 
-    #[cfg(windows)]
     pub fn verified_character(&self) -> bool {
         self.identity.confirmed
             && !self.save_error
             && !self.name().is_empty()
             && !self.identity.peers.contains(self.name())
+    }
+
+    /// Local-only owner and last known character level. Never put the owner
+    /// in a snapshot, a prompt, a model request, or a log message.
+    pub fn tool_profile(&self) -> Option<(&str, Option<u8>)> {
+        if !self.verified_character() || self.unreadable || self.path.is_none() {
+            return None;
+        }
+        let level = self.save.people.get(&self.save.profile)?.level;
+        let id = self.save.local_keys.get(&self.save.profile)?;
+        Some((id.as_str(), (level > 0).then_some(level)))
+    }
+
+    pub(super) fn ensure_tool_key(&mut self) {
+        let p = self.save.profile;
+        if !self.identity.confirmed
+            || self.save.local_keys.contains_key(&p)
+            || self.name().is_empty()
+            || self.identity.peers.contains(self.name())
+        {
+            return;
+        }
+        let mut random = [0u8; 16];
+        if getrandom::fill(&mut random).is_ok() {
+            let key = u128::from_le_bytes(random);
+            let id = format!("{key:032x}");
+            if !self.save.retired_keys.contains(&id)
+                && !self.save.local_keys.values().any(|other| other == &id)
+            {
+                self.save.local_keys.insert(p, id);
+            }
+        }
     }
 
     // A recovered field belongs to a single, already bound slot. Manual
@@ -264,7 +331,7 @@ impl Journal {
         }
         let current = self.save.profile == p;
         let previous = self.save.clone();
-        let person = self.save.people.remove(&p);
+        let person = self.save.unlink(p);
         // Do not retain a deleted name, even in a list of excluded characters.
         // Existing bindings still switch, new names require an explicit opt-in.
         self.save.explicit_creation |= person.is_some();
@@ -429,8 +496,20 @@ impl Journal {
         }
         let p = self.save.profile;
         if name.is_empty() {
-            self.save.people.remove(&p)?;
-            self.select(p, false, false);
+            let previous = self.save.clone();
+            self.save.unlink(p)?;
+            self.save.auto_switch = false;
+            self.save.resume = None;
+            self.persist();
+            if self.save_error {
+                self.save = previous;
+                return None;
+            }
+            self.reset();
+            self.identity.confirmed = false;
+            self.identity.source = "";
+            self.identity.delete_error = false;
+            self.identity.revision += 1;
             return Some("已解除关联 · 保留全部勾选");
         }
         if name == self.name() {

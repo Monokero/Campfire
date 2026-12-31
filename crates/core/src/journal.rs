@@ -194,10 +194,13 @@ impl Journal {
         self.path = Some(path);
     }
     fn persist(&mut self) {
-        let Some(path) = &self.path else { return };
         if self.unreadable {
             return;
         }
+        if self.path.is_some() {
+            self.ensure_tool_key();
+        }
+        let Some(path) = &self.path else { return };
         let temp = path.with_extension("json.tmp");
         let bytes = serde_json::to_vec(&self.save).expect("checklist is serializable");
         self.save_error = fs::write(&temp, bytes)
@@ -417,6 +420,8 @@ impl Journal {
             identity_source: self.identity.source.into(),
             can_delete: !self.unreadable,
             delete_error: self.identity.delete_error,
+            tools_ready: self.tool_profile().is_some(),
+            cleanup_pending: !self.save.retired_keys.is_empty(),
             explicit_creation: self.save.explicit_creation,
             revision: self.revision(),
             locked: self.locked(),

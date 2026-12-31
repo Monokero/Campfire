@@ -4,6 +4,7 @@ use crate::poe2::{Poe2, log::Decoder};
 use campfire_protocol::{Action::*, Snapshot};
 
 mod checklist;
+mod owners;
 
 fn game() -> Engine<Poe2> {
     Engine::new(Poe2)

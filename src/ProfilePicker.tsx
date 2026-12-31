@@ -91,7 +91,7 @@ function ProfileForm({ s, send }: Props) {
           </div>
           {unlink ? (
             <div>
-              <p>解除关联会保留档案 {c.profile} 的勾选，之后可以重新关联角色。</p>
+              <p>保留档案 {c.profile} 的地图勾选，清除这个角色的本机顾问记忆和构筑目标。重新关联不会找回这些资料。</p>
               <div className="buttons">
                 <button onClick={() => confirm(false)}>取消</button>
                 <button onClick={() => bind('')}>确认解除</button>
@@ -140,6 +140,7 @@ function ProfileForm({ s, send }: Props) {
         </div>
       )}
       <p>角色名和进度仅存本机。切换档案会清空本局对话和提醒，需重新进图。</p>
+      {c.cleanupPending && <p className="warning" role="alert">旧角色已隔离。还有本机资料未能清除，篝火将重试。</p>}
       {c.saveError && <p className="warning" role="alert">{c.deleteError
         ? '删除未保存，原档案仍保留。请检查目录权限。' : '未能写入本机档案，本次修改只在本局有效。'}</p>}
       {target && (
@@ -153,7 +154,7 @@ function ProfileForm({ s, send }: Props) {
           </label>
           <div className="profile-actor">
             <strong>{target.name || '档案 ' + target.id}</strong>
-            <p>删除本机档案 {target.id} 的角色关联和 {target.marks ?? 0} 条进度，无法撤销。游戏角色和其他档案不受影响。</p>
+            <p>删除本机档案 {target.id} 的角色关联、{target.marks ?? 0} 条进度、顾问记忆和构筑目标，无法撤销。游戏角色和其他档案不受影响。</p>
           </div>
           <div>
             {target.id === c.profile && <p>将切到空白档案，并清空本局对话、回城约定和提醒。</p>}

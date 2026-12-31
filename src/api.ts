@@ -103,6 +103,8 @@ export type Session = {
     identitySource?: string
     canDelete?: boolean
     deleteError?: boolean
+    toolsReady?: boolean
+    cleanupPending?: boolean
     explicitCreation?: boolean
     revision: number
     locked: boolean
