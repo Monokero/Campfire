@@ -89,6 +89,72 @@ async function bridge(page) {
   })
 }
 
+// Illustrate UI states that require a real foreground game. Only this final
+// section mocks Tauri replies. It does not enable input in the isolated daemon.
+async function simulatedForeground(page, panel, button, shot) {
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => {
+    const old = window.__TAURI_INTERNALS__.invoke
+    const mock = window.mockGame = { quick:false, signal:null, claims:0, snips:0 }
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args, options) => {
+      if (cmd !== 'perception_request') return old(cmd, args, options)
+      const op = args.op
+      const result = { available:true, shortcut:true, remainingMs:0 }
+      if (op.type === 'quick') {
+        mock.quick = op.enabled
+        mock.signal = null
+      } else if (op.type === 'look') {
+        mock.snips++
+        mock.signal = { id:705, source:'snip' }
+      } else if (op.type === 'claim') {
+        if (!mock.quick || mock.signal?.id !== op.id) throw new Error('wrong simulated receipt')
+        mock.claims++
+        mock.signal = null
+        result.receipts = ['林影', '夜雨', '流光'].map((name, index) => ({
+          id:701+index, remainingMs:102000+index*2000,
+          item: {
+            category:'靴子', rarity:'稀有', names:[name, '铁鳞长靴'],
+            fields:['物品等级：53', '移动速度提高 30%', '+90 最大生命', '火焰抗性 +37 (36-40)%'],
+          },
+          defaults:['移动速度提高 30%', '最大生命 90', '火焰抗性 37%'],
+        }))
+      } else if (op.type !== 'status') throw new Error('unexpected mocked operation')
+      return { ...result, quick:mock.quick, signal:mock.signal }
+    }
+  })
+  await button('截图与装备').click()
+  const quick = panel.getByRole('switch',{ name:'本局快速交付装备' })
+  await quick.waitFor()
+  assert.equal(await quick.getAttribute('aria-checked'), 'false')
+  await quick.click()
+  await panel.getByText(/只读取这一次/).waitFor()
+  await shot('07-simulated-opt-in')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => { window.mockGame.signal = { id:703, source:'item' } })
+  await button('截图与装备').click()
+  await panel.getByText('流光', {exact:true}).waitFor()
+  assert.equal(await panel.getByRole('button', { name:/^候选 / }).count(), 3)
+  assert.equal(await panel.getByText('还没指定').count(),1)
+  assert.equal(await button('候选 3 流光').getAttribute('aria-pressed'), 'true')
+  await shot('08-simulated-queue')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => { window.mockGame.signal = { id:704, source:'rejected' } })
+  await button('截图与装备').click()
+  await panel.getByRole('alert').waitFor()
+  assert.equal(await panel.getByText('流光',{exact:true}).count(),0)
+  assert.equal(await page.evaluate(() => window.mockGame.snips),0)
+  await shot('09-simulated-rejection')
+  await button('系统框选').click()
+  await panel.getByText(/按 Esc 取消框选/).waitFor()
+  assert.equal(await page.evaluate(() => window.mockGame.snips),1)
+  assert.equal(await page.evaluate(() => window.mockGame.claims),1)
+  await shot('10-simulated-snip')
+  await quick.click()
+  await panel.getByText('已关闭并清空材料。').waitFor()
+  assert.equal(await panel.getByText(/查看已有装备/).count(),0)
+  console.log('PASS simulated UI only: opt-in, three queued receipts, safe rejection, picker prompt and disabled clearance')
+}
+
 async function paste(node, text, image) {
   return node.evaluate((target, { text, image }) => {
     const dt = new DataTransfer()
@@ -231,5 +297,7 @@ async function run() {
   assert.equal(await panel.getByText('霜影 步伐').count(),0)
   assert.deepEqual(qa.errors,[])
   console.log('PASS scope reset; no clipboard, user desktop, game, microphone, model or remote connection. Evidence:',dir)
+  await simulatedForeground(page,panel,button,shot)
+  assert.deepEqual(qa.errors,[])
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>qa.close())
