@@ -68,7 +68,7 @@ export function Results({ report, go, share, askAdvisor }: Pick<Tools, 'go'> & {
         <button className="primary" onClick={() => share(note)}><Pin />贴到右侧</button>
         <button onClick={() => go('compare')}><RefreshCcw />再算一次</button>
         {askAdvisor && <IconButton label="用于提问" className="bd-push"
-          tip="只带入关键数值与限制，核对后再决定是否发送" onClick={askAdvisor}>
+          tip="带入快照和敌人等级、数值与限制，发送前可删改" onClick={askAdvisor}>
           <MessageSquarePlus />
         </IconButton>}
       </div>

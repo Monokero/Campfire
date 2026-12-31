@@ -139,7 +139,7 @@ function ProfileForm({ s, send }: Props) {
           </> : <button className="text-button" onClick={() => enable(true)}>恢复自动建档</button>}
         </div>
       )}
-      <p>角色名和进度仅存本机。切换档案会清空本局对话和提醒，需重新进图。</p>
+      <p>角色名和地图勾选仅存本机。切换档案会清空本局对话和提醒，需重新进图。</p>
       {c.cleanupPending && <p className="warning" role="alert">旧角色已隔离。还有本机资料未能清除，篝火将重试。</p>}
       {c.saveError && <p className="warning" role="alert">{c.deleteError
         ? '删除未保存，原档案仍保留。请检查目录权限。' : '未能写入本机档案，本次修改只在本局有效。'}</p>}

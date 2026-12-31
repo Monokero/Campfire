@@ -31,7 +31,7 @@ export function Current({ state, go, edit, act, pin, askAdvisor }: Tools & { edi
           <button onClick={() => edit(active)}><Pencil />编辑路线</button>
           {current && <button className="primary" onClick={pin}><Pin />贴到右侧</button>}
           {current && askAdvisor && <IconButton className="bd-push" label="用于提问"
-            tip="仅带入可识别的阶段目标，核对后再决定是否发送" onClick={askAdvisor}><MessageSquarePlus /></IconButton>}
+            tip="带入等级和阶段目标，发送前可删改" onClick={askAdvisor}><MessageSquarePlus /></IconButton>}
           {current && <IconButton className={askAdvisor ? '' : 'bd-push'} label="完成本阶段"
             tip={active.done + 1 === active.stages.length ? '标记路线完成' : '完成本阶段，进入下一步'}
             onClick={() => act({ type: 'progress', id: active.id!, done: active.done + 1 })}><Check /></IconButton>}

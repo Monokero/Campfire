@@ -191,7 +191,7 @@ export function ModelSettings({ s, close, sync }: Props) {
         <section className="cloud-settings" aria-label="DeepSeek 设置">
           <div>
             <strong>DeepSeek Flash · 按量计费</strong>
-            <p>本地规则优先。自由提问会发给 DeepSeek，附游戏名、已确认的地图名和同区近 8 分钟阵亡数。不附档案或日志。请勿输入个人信息。</p>
+            <p>自由提问会发给 DeepSeek，附游戏名、已确认的地图名和同区近 8 分钟阵亡数。图文顾问另行确认，BD 草稿中的等级可删改。请避开隐私。</p>
           </div>
           <label>API Key{info.saved && ' · 已在本机加密保存'}
             <input key="deepseek" type="password" ref={input} aria-label="DeepSeek API Key"

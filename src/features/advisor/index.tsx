@@ -146,7 +146,7 @@ function Review({scope, close, material, initialQuery, initialQuestion, ordinary
           {sources.length>0&&<button className="adv-link" onClick={()=>open('查攻略')}><BookOpen/>已选 {sources.length} 条检索摘要<ChevronRight/></button>}
           {Object.values(s.facts).some(Boolean)&&<button className="adv-link" onClick={()=>open('角色偏好')}>
             <span>{Object.values(s.facts).filter(Boolean).join(' · ')}</span><ChevronRight/></button>}
-          {fromBuild && <small>BD 顾问带来的文字可以修改。请核对适用条件，预览后再决定是否发送。</small>}
+          {fromBuild && <small>请核对等级和适用条件，可删改后再预览。</small>}
           <textarea aria-label="顾问问题" rows={fromBuild ? 5 : 2} maxLength={320} placeholder={latest?'追问，例如刚才那件和现在的相比呢？':'想分析什么？例如我用双持，刷图缺什么？'}
             value={question} onChange={e=>ask(e.target.value)}/>
           {s.turns.some(t=>!t.partial)&&<label><input type="checkbox" checked={context} onChange={e=>attach(e.target.checked)}/>接着本话题最近两轮问答，原图不重发</label>}

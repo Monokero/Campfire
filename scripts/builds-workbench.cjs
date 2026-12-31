@@ -88,7 +88,9 @@ async function ask(kind) {
   assert.doesNotMatch(question,/旅者甲|旅者乙|example|路线笔记|合成测试|刷图|快照原文|https?:|PathOfBuilding|BuildXML/)
   assert.equal(turns.length,count)
   await page.screenshot({path:path.join(evidence, kind+'-draft-440.png')})
-  const edit = question + '请先按顺序说明。'
+  const removed = kind==='route'?'目标 85 级':'本人快照 85 级'
+  assert(question.includes(removed))
+  const edit = question.replace(removed, '等级已省略') + '请先按顺序说明。'
   await field.fill(edit)
   await click('预览发送内容')
   await button('确认发送一次').waitFor()
@@ -98,6 +100,7 @@ async function ask(kind) {
   assert.equal(turns.length,count+1)
   const payload = JSON.stringify(turns[count])
   assert(payload.includes(edit))
+  assert(!payload.includes(removed))
   assert.doesNotMatch(payload,/旅者甲|旅者乙|example|合成测试|镜像戒指|上一次答复|合成的顾问答复|image_url|PathOfBuilding/)
   if (kind==='report') assert(!payload.includes('手写路线'))
   await page.keyboard.press('Escape')
