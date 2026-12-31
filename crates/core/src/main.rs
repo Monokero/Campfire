@@ -138,7 +138,15 @@ fn serve(inherit: bool) -> io::Result<()> {
                     }
                     #[cfg(windows)]
                     updates.handle(&mut action);
-                    if !matches!(action, Action::State | Action::ClearContext) {
+                    if !matches!(
+                        action,
+                        Action::State
+                            | Action::ClearContext
+                            | Action::Chat(campfire_protocol::chat::Command {
+                                operation: campfire_protocol::chat::Operation::Find { .. },
+                                ..
+                            })
+                    ) {
                         speaker.stop();
                     }
                     if matches!(action, Action::Voice(true)) && !speaker.enable() {

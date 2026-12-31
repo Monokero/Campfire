@@ -54,9 +54,17 @@ export type Counts = {
 export type ModelUsage = { total: Counts; days: (Counts & { date: string })[] }
 export type Usage = Record<Provider, ModelUsage> & { saveError: boolean }
 export type Line = { at: number; kind: 'coach' | 'user' | 'alert' | 'event' | 'evidence'; text: string }
+export type ChatHit = { id: number; title: string; preview: string; at: number }
+export type ChatCommand =
+  | { op: 'new' | 'hint' | 'more' | 'answer' }
+  | { op: 'open'; id: number }
+  | { op: 'say' | 'find'; text: string }
+export const chat = (revision: number, operation: ChatCommand) =>
+  invoke<Session>('dispatch', { action: { type: 'chat', value: { revision, operation } } })
 export type PriorityPrefs = { recommended: boolean; optional: boolean; exploration: boolean }
 export type Character = { name: string; class: string; level: number }
 export type Session = {
+  chat?: { active: number; revision: number; empty: boolean; results?: ChatHit[] } | null
   deepseek?: {
     enabled: boolean
     saved: boolean

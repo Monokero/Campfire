@@ -8,7 +8,7 @@ use std::{
 };
 mod context;
 mod transport;
-use context::Conversation;
+pub(crate) use context::Conversation;
 use transport::Request;
 
 pub const MODEL: &str = "deepseek-flash";

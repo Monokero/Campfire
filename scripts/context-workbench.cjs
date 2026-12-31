@@ -72,7 +72,7 @@ async function run() {
     await capture('context-settings')
     await page.keyboard.press('Escape')
     assert(!qa.status().deepseek.context)
-    await button('模型设置').click()
+    await single.click()
     assert(!await context.isChecked())
     await context.check()
     await button('保存设置').click()

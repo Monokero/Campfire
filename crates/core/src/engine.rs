@@ -5,6 +5,7 @@ use crate::model::{
 };
 use campfire_protocol::{Action, Entry, Sensing, Snapshot};
 use campfire_protocol::{credential::Operation, model::Startup};
+mod chats;
 
 /// Normalized evidence from an adapter. Historical signals may update labels but never arm timers.
 pub enum Signal {
@@ -117,6 +118,7 @@ pub struct Engine<A> {
     review_sent: bool,
     town_used: bool,
     history: Vec<Entry>,
+    threads: chats::Threads,
     trace: Vec<Entry>,
     topic: Topic,
     level: u8,
@@ -310,6 +312,7 @@ impl<A: Adapter> Engine<A> {
             review_sent: false,
             town_used: false,
             history: vec![],
+            threads: chats::Threads::default(),
             trace: vec![],
             topic: Topic::Reward,
             level: 0,
@@ -335,12 +338,7 @@ impl<A: Adapter> Engine<A> {
         self.ledger.attach(dir);
     }
     fn welcome(&mut self) {
-        record(
-            &mut self.history,
-            0,
-            "coach",
-            "我在。你先按自己的节奏玩，卡住了就叫我。想试试提醒，可以告诉我「回城提醒我整理仓库」。",
-        );
+        record(&mut self.history, 0, "coach", chats::WELCOME);
     }
     /// Transfer an idle older session through a private pipe during a local upgrade.
     /// No previous location is trusted as a new arrival.
@@ -431,6 +429,7 @@ impl<A: Adapter> Engine<A> {
         self.sensing.manual = false;
         self.sensing.recent.clear();
         self.history.clear();
+        self.threads = chats::Threads::default();
         self.trace.clear();
         self.topic = Topic::Reward;
         self.level = 0;
@@ -481,6 +480,9 @@ impl<A: Adapter> Engine<A> {
         let reset = changed && !self.journal.name().is_empty();
         if changed {
             self.cloud.clear_context();
+            self.pending = None;
+            self.ollama_history.clear();
+            self.threads.clear_providers();
             self.journal.session_boundary();
             if reset {
                 self.clear_player();
@@ -552,8 +554,11 @@ impl<A: Adapter> Engine<A> {
             }
             if matches!(signal, Session | Uncertain) {
                 self.cloud.clear_context();
+                self.ollama_history.clear();
+                self.threads.clear_providers();
             } else {
                 self.cloud.dialogue.discard_unanswered();
+                self.threads.discard_unanswered();
             }
             self.location = Place::Unknown;
             self.automatic_place = true;
@@ -859,9 +864,14 @@ impl<A: Adapter> Engine<A> {
         matches!(self.location, Place::Town(_)) && self.decision(now - self.since).2 == Some(0)
     }
     pub fn tick_ms(&mut self, now: u64) {
+        self.threads.expire(now - self.since);
+        let was_enabled = self.cloud.enabled;
         if let Some(reply) = self.cloud.poll(now - self.since) {
             self.ledger.record(Provider::Deepseek, &reply);
             record(&mut self.history, now - self.since, "coach", &reply.text);
+        }
+        if was_enabled && !self.cloud.enabled {
+            self.threads.clear_providers();
         }
         if !self.cloud.enabled && self.preferences.info.startup == Startup::Deepseek {
             self.preferences.off();
@@ -971,6 +981,10 @@ impl<A: Adapter> Engine<A> {
     pub fn update_ms(&mut self, action: Action, now: u64) -> Snapshot {
         use Action::*;
         let mut t = now - self.since;
+        let (action, find) = match action {
+            Chat(cmd) => self.chat_action(cmd, t),
+            other => (other, None),
+        };
         if !matches!(action, State | Voice(_) | ModelStartup(_) | ClearContext) {
             self.speech = None;
             if self.pending.take().is_some() | self.cloud.cancel_chat() {
@@ -1103,6 +1117,7 @@ impl<A: Adapter> Engine<A> {
         if matches!(action, Town | Explore | Loading | Death) {
             self.revoke_recovery();
             self.cloud.dialogue.discard_unanswered();
+            self.threads.discard_unanswered();
             #[cfg(windows)]
             {
                 self.notices.pending = None;
@@ -1121,6 +1136,7 @@ impl<A: Adapter> Engine<A> {
                     && let Some(text) = self.journal.mark(key, status, t)
                 {
                     self.cloud.dialogue.discard_unanswered();
+                    self.threads.discard_unanswered();
                     self.mark(t, &text);
                     if typed {
                         record(&mut self.history, t, "evidence", &text)
@@ -1190,8 +1206,12 @@ impl<A: Adapter> Engine<A> {
                     self.speech = None;
                 }
             }
-            ClearContext => self.cloud.clear_context(),
+            ClearContext => {
+                self.cloud.clear_context();
+                self.threads.clear_providers();
+            }
             Deepseek(change) => {
+                let invalidate = !matches!(change.operation, Operation::Test);
                 let auto = matches!(
                     change.operation,
                     Operation::EnableAuto | Operation::EnableAutoContext
@@ -1203,6 +1223,9 @@ impl<A: Adapter> Engine<A> {
                     self.preferences.off();
                 }
                 self.cloud.configure(change);
+                if invalidate || !self.cloud.enabled {
+                    self.threads.clear_providers();
+                }
                 if self.cloud.enabled {
                     self.model.clear();
                     self.ollama_history.clear();
@@ -1216,6 +1239,7 @@ impl<A: Adapter> Engine<A> {
                 self.preferences.choose(startup, &self.cloud, &self.model);
             }
             Model(name) | ModelAuto(name) => {
+                self.threads.clear_providers();
                 self.cloud.disable();
                 self.ollama_history.clear();
                 self.model = if crate::model::startup::local_model(&name) {
@@ -1240,6 +1264,7 @@ impl<A: Adapter> Engine<A> {
             }
             Reset => {
                 self.cloud.clear_context();
+                self.threads = chats::Threads::default();
                 #[cfg(windows)]
                 {
                     self.notices = FieldNotices::default();
@@ -1349,11 +1374,12 @@ impl<A: Adapter> Engine<A> {
                 record(&mut self.history, t, "coach", &line);
                 self.mark(t, "更新回城约定");
             }
-            Say(_) => unreachable!(),
+            Say(_) | Chat(_) => unreachable!(),
         }
         self.tick_ms(now);
         let (decision, reason, waiting) = self.decision(t);
         Snapshot {
+            chat: Some(self.chat_state(find)),
             overlay: None,
             update: String::new(),
             campaign: self.journal.snapshot(t),

@@ -1,4 +1,5 @@
 //! Local IPC. Only the desktop shell reads the endpoint file. No browser HTTP API.
+pub mod chat;
 pub mod credential;
 #[cfg(windows)]
 pub mod desktop;
@@ -38,6 +39,7 @@ pub struct Endpoint {
 )]
 pub enum Action {
     State,
+    Chat(chat::Command),
     Overlay(bool),
     OverlayDemo(bool),
     OverlayPriority(String),
@@ -197,6 +199,8 @@ pub struct OverlayInfo {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    #[serde(default)]
+    pub chat: Option<chat::State>,
     // Clients attached to an older, still-running daemon can suggest restarting
     // that daemon without ever sending it a command it does not understand.
     #[serde(default)]
