@@ -56,6 +56,7 @@ impl Pins {
             .items
             .iter()
             .chain(store.notice.iter())
+            .chain(store.tactic.iter())
             .filter(|p| deck.0.contains_key(&p.id))
             .map(|p| {
                 let Content::Text(text) = &p.content else {

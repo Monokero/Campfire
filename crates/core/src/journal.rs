@@ -46,6 +46,11 @@ impl Area {
 }
 
 impl Atlas {
+    #[cfg(windows)]
+    pub fn battlefield(&self, name: &str) -> bool {
+        self.maps.iter().any(|a| a.kind == "赛季" && a.name == name)
+    }
+
     /// Both parts of the generation/loading pair must be in the curated atlas.
     /// Never fall back to loose text matching for a live game event.
     pub fn lookup(&self, id: &str, name: &str) -> Option<(&str, bool)> {

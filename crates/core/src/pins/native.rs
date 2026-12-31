@@ -251,10 +251,16 @@ impl Deck {
         // Reserve hand-picked anchors before automatic placements. Within
         // each group the newest pin gets the first choice of available space.
         if game.is_none() {
-            store.notice = None;
+            store.leave_game();
         }
         for automatic in [false, true] {
-            for pin in store.items.iter_mut().rev().chain(store.notice.iter_mut()) {
+            for pin in store
+                .items
+                .iter_mut()
+                .rev()
+                .chain(store.notice.iter_mut())
+                .chain(store.tactic.iter_mut())
+            {
                 if pin.visibility == Visibility::Hidden || pin.style.auto_game() != automatic {
                     continue;
                 }
@@ -283,9 +289,14 @@ impl Deck {
             }
         }
         self.0.retain(|id, _| {
-            store.items.iter().chain(store.notice.iter()).any(|p| {
-                p.id == *id && matches!(p.visibility, Visibility::Visible | Visibility::Crowded)
-            })
+            store
+                .items
+                .iter()
+                .chain(store.notice.iter())
+                .chain(store.tactic.iter())
+                .any(|p| {
+                    p.id == *id && matches!(p.visibility, Visibility::Visible | Visibility::Crowded)
+                })
         });
     }
 }

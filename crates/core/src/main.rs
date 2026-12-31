@@ -13,6 +13,8 @@ mod poe2;
 #[cfg(windows)]
 mod price_key;
 #[cfg(windows)]
+mod tactics;
+#[cfg(windows)]
 mod tray;
 #[cfg(windows)]
 mod update;
@@ -34,6 +36,8 @@ enum Incoming {
     Input(campfire_protocol::voice_input::VoiceRequest),
     #[cfg(windows)]
     Perception(campfire_protocol::perception::PerceptionRequest),
+    #[cfg(windows)]
+    Tactics(campfire_protocol::tactics::TacticsRequest),
 }
 
 fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
@@ -59,6 +63,10 @@ fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
     if let Ok(req) = serde_json::from_str::<campfire_protocol::perception::PerceptionRequest>(&buf)
     {
         return (req.token == token).then_some(Incoming::Perception(req));
+    }
+    #[cfg(windows)]
+    if let Ok(req) = serde_json::from_str::<campfire_protocol::tactics::TacticsRequest>(&buf) {
+        return (req.token == token).then_some(Incoming::Tactics(req));
     }
     None
 }
@@ -151,6 +159,10 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     engine.journal.configure_checklist(controls.priorities());
     #[cfg(windows)]
+    let mut tactics = tactics::Controller::default();
+    #[cfg(windows)]
+    let mut tactic_key = tactics::Shortcut::default();
+    #[cfg(windows)]
     let mut updates = update::Updates::new();
     if engine.voice {
         engine.voice = speaker.enable()
@@ -178,6 +190,25 @@ fn serve(inherit: bool) -> io::Result<()> {
                 }
                 if let Some(line) = perception.take_hint(&scope) {
                     let _ = pins.hint(&scope, &line);
+                }
+            }
+            tactics.sync(&engine, now, controls.enabled(), pins.as_ref());
+            if live
+                && tactic_key.hit(
+                    tactics.hotkey() && voice_target.bounds(engine.recovered_client()).is_some(),
+                )
+            {
+                let map = engine.map_epoch();
+                if watcher.poll(&mut engine, now, true) {
+                    speaker.stop();
+                }
+                if map == engine.map_epoch()
+                    && scope == engine.scene_scope()
+                    && voice_target.bounds(engine.recovered_client()).is_some()
+                    && tactic_key.same_client()
+                    && !tactics.activate(&scope, pins.as_ref(), Instant::now())
+                {
+                    tactic_key.open(&scope, map);
                 }
             }
             let game =
@@ -233,6 +264,22 @@ fn serve(inherit: bool) -> io::Result<()> {
                     let _ = client.write_all(&line);
                     continue;
                 }
+                #[cfg(windows)]
+                if let Some(Incoming::Tactics(req)) = request {
+                    let now = offset + start.elapsed().as_millis() as u64;
+                    if watcher.poll(&mut engine, now, true) {
+                        speaker.stop();
+                    }
+                    if let Some(pins) = &pins {
+                        pins.sync(&engine.scene_scope());
+                    }
+                    tactics.sync(&engine, now, controls.enabled(), pins.as_ref());
+                    let result = tactics.request(&req.scope, req.tactics, pins.as_ref());
+                    let mut line = serde_json::to_vec(&result)?;
+                    line.push(b'\n');
+                    let _ = client.write_all(&line);
+                    continue;
+                }
                 if let Some(Incoming::Game(mut action)) = request {
                     let now = offset + start.elapsed().as_millis() as u64;
                     if let Action::Watch(on) = action {
@@ -274,6 +321,8 @@ fn serve(inherit: bool) -> io::Result<()> {
                     {
                         perception.sync(&engine.scene_scope());
                         snapshot.perception = perception.signal();
+                        snapshot.tactics_open =
+                            tactic_key.next(&engine.scene_scope(), engine.map_epoch());
                     }
                     #[cfg(windows)]
                     if let Some(pins) = &pins {

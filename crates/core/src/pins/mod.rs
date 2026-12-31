@@ -172,6 +172,21 @@ impl Pins {
         Ok(())
     }
 
+    pub fn tactic(&self, scope: &str, line: Option<&str>, until: Option<Instant>) {
+        if let Ok(mut store) = self.shared.store.lock() {
+            store.tactic(scope, line, until);
+            self.shared.notify();
+        }
+    }
+
+    pub fn tactic_visibility(&self, scope: &str) -> Option<wire::Visibility> {
+        let store = self.shared.store.lock().ok()?;
+        if !store.current(scope) {
+            return None;
+        }
+        Some(store.tactic.as_ref()?.visibility)
+    }
+
     // A short answer belongs to the current map, not the next encounter.
     // Explicit notes and pictures keep their own lifetime.
     pub fn dismiss_hint(&self) {

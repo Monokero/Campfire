@@ -96,6 +96,8 @@ const MAX_HISTORY: usize = 60;
 #[derive(Default)]
 struct FieldNotices {
     epoch: u64,
+    /// Last live town -> uninterrupted loading -> first live zone only.
+    tactics_departure: Option<(u64, u64)>,
     pending: Option<(u64, &'static str, &'static str)>,
     shown: std::collections::HashMap<&'static str, u64>,
 }
@@ -172,6 +174,46 @@ impl<A: Adapter> Engine<A> {
 
     pub fn recovered_client(&self) -> Option<u32> {
         self.recovery.map(|(client, _)| client)
+    }
+
+    #[cfg(windows)]
+    pub fn tactics_departure(&self) -> Option<u64> {
+        self.notices
+            .tactics_departure
+            .filter(|(_, at)| *at == self.map_epoch())
+            .map(|(from, _)| from)
+    }
+
+    #[cfg(windows)]
+    pub fn tactics_context(
+        &self,
+        now: u64,
+    ) -> (campfire_protocol::tactics::Context, &'static str, bool) {
+        use campfire_protocol::tactics::Context;
+        let quiet = self.muted || self.quiet_until > now.saturating_sub(self.since);
+        if self.sensing.loading {
+            return (Context::Loading, "", quiet);
+        }
+        if self.journal.locked()
+            || !self.automatic_place
+            || self.sensing.historical
+            || self.sensing.manual
+            || self.sensing.status != "watching"
+        {
+            return (Context::Manual, "", quiet);
+        }
+        if matches!(self.location, Place::Town(_)) {
+            return (Context::Town, "", quiet);
+        }
+        let atlas = self.game.atlas();
+        if self.live_field()
+            && let Some(id) = self.last_field.as_deref()
+            && let Some((name, false)) = atlas.lookup(id, &self.sensing.area)
+            && atlas.battlefield(name)
+        {
+            return (Context::Field, name, quiet);
+        }
+        (Context::Other, "", quiet)
     }
 
     pub fn revoke_recovery(&mut self) {
@@ -563,6 +605,16 @@ impl<A: Adapter> Engine<A> {
         use Signal::*;
         let t = now - self.since;
         let movement = matches!(signal, Session | Travel | Uncertain | Zone { .. });
+        #[cfg(windows)]
+        let departure = if !live || !matches!(signal, Travel | Zone { .. }) {
+            None
+        } else if self.sensing.loading {
+            self.tactics_departure()
+        } else if self.tactics_context(now).0 == campfire_protocol::tactics::Context::Town {
+            Some(self.map_epoch())
+        } else {
+            None
+        };
         if movement {
             self.revoke_recovery();
         }
@@ -722,6 +774,10 @@ impl<A: Adapter> Engine<A> {
             }
             Fact { text, .. } if live => self.mark(t, &format!("日志 · {text}")),
             _ => {}
+        }
+        #[cfg(windows)]
+        if movement {
+            self.notices.tactics_departure = departure.map(|from| (from, self.map_epoch()));
         }
         interrupt
     }
@@ -1401,6 +1457,7 @@ impl<A: Adapter> Engine<A> {
         Snapshot {
             chat: Some(self.chat_state(find)),
             perception: None,
+            tactics_open: None,
             overlay: None,
             update: String::new(),
             campaign: self.journal.snapshot(t),

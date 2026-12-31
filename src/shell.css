@@ -152,6 +152,23 @@ main .composer .entry > textarea {
 .ongoing .chat article:last-child { margin-bottom: 0; }
 .ongoing .chat:focus-visible { border-radius: 10px; }
 .tool-list, .chat-archive, .chat-hits { display: grid; gap: 4px; }
+.tool-shelf {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.tool-shelf .icon-button {
+  flex-direction: column;
+  height: 58px;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel);
+  border-color: var(--line);
+}
+.tool-shelf .icon-button svg { color: var(--warm); }
 .tool-list > button, .chat-hits button {
   justify-content: flex-start;
   background: none;
@@ -219,6 +236,7 @@ main .composer .entry > textarea {
 @media (max-height: 560px) {
   .panel-dialog:has(.tool-list) .dialog-content { padding-block: 12px; gap: 8px; }
   .tool-list { gap: 0; }
+  .tool-shelf .icon-button { height: 51px; font-size: 12px; }
   .tool-list > button { padding: 5px 8px; min-height: 33px; }
   .tool-list hr { margin-block: 6px; }
 }

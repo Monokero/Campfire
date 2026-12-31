@@ -89,6 +89,7 @@ pub struct Store {
     next: u32,
     pub items: Vec<Pin>,
     pub notice: Option<Pin>,
+    pub tactic: Option<Pin>,
     staged: Vec<Staged>,
 }
 
@@ -100,6 +101,7 @@ impl Store {
         self.scope = scope.to_owned();
         self.items.clear();
         self.notice = None;
+        self.tactic = None;
         self.staged.clear();
         true
     }
@@ -111,6 +113,8 @@ impl Store {
     pub fn expire(&mut self, now: Instant) {
         self.staged.retain(|img| img.until > now);
         self.notice
+            .take_if(|p| p.until.is_some_and(|until| until <= now));
+        self.tactic
             .take_if(|p| p.until.is_some_and(|until| until <= now));
         self.items
             .retain(|p| p.until.is_none_or(|until| until > now));
@@ -144,8 +148,39 @@ impl Store {
         Ok(())
     }
 
+    // Dedicated game-only prompt. It cannot replace a user pin, voice target
+    // or the transient feedback. A deadline marks an explicit combat order.
+    pub fn tactic(&mut self, scope: &str, line: Option<&str>, until: Option<Instant>) {
+        if !self.current(scope) {
+            return;
+        }
+        self.tactic = line.map(|text| {
+            self.next = self.next.wrapping_add(1).max(1);
+            Pin {
+                id: self.next,
+                content: Content::Text(text.to_owned()),
+                style: Style {
+                    scale: if until.is_some() { 94 } else { 84 },
+                    opacity: if until.is_some() { 86 } else { 64 },
+                    ..Style::default()
+                },
+                anchor: None,
+                until,
+                visibility: Visibility::Waiting,
+                shortened: false,
+            }
+        });
+    }
+
+    pub fn leave_game(&mut self) {
+        self.notice = None;
+        self.tactic
+            .take_if(|p| p.until.is_some() && p.visibility != Visibility::Waiting);
+    }
+
     pub fn active(&self) -> bool {
         self.notice.is_some()
+            || self.tactic.is_some()
             || self
                 .items
                 .iter()
@@ -194,6 +229,7 @@ impl Store {
 
     pub fn hide_all(&mut self) {
         self.notice = None;
+        self.tactic = None;
         for item in &mut self.items {
             item.visibility = Visibility::Hidden;
         }

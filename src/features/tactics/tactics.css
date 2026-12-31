@@ -1,0 +1,70 @@
+.panel-dialog:has(.tactics) { width: min(574px, 100vw - 28px); }
+.panel-dialog:has(.tac-compare) { width: min(840px, 100vw - 28px); }
+.panel-dialog:has(.tactics) .dialog-content { padding: 16px 20px 18px; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.panel-dialog:has(.tactics) h2 { margin-right: auto; }
+.tactics { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; font-size: 13px; }
+.tactics small, .tac-reserve { color: var(--muted); font-size: 12px; }
+.tactics button { min-height: 30px; padding: 4px 10px; border-radius: 7px; gap: 5px; }
+.tactics select {
+  min-width: 0;
+  font: inherit;
+  color: var(--text);
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--base);
+}
+.tactics :is(select, input):focus-visible { outline: 2px solid var(--warm); outline-offset: 1px; }
+.tactics button svg { height: 15px; width: 15px; }
+.tactics .icon-button { width: 30px; height: 30px; padding: 0; min-width: 30px; }
+.tactics :is(input[hidden], .tac-editor + input) { display: none; }
+.tac-tools, .tac-friends, .tac-label, .tac-controls, .tac-editor, .tac-reserve, .tac-about div,
+.tactics figcaption { display: flex; align-items: center; gap: 7px; }
+.tac-tools select { font-weight: 600; color: var(--light); }
+.tac-tools small { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.tac-push { flex: 1; }
+.tac-empty { display: grid; gap: 5px; justify-items: center; padding: 28px 0; }
+.tac-empty > svg { width: 38px; height: 38px; stroke-width: 1.4; color: var(--warm); margin-bottom: 8px; }
+.tac-empty small { color: var(--light); }
+.tac-compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(354px, 1.25fr); gap: 12px; align-items: center; }
+.tactics figure { margin: 0; min-width: 0; }
+.tactics canvas { display: block; max-height: 170px; max-width: 100%; margin: 0 auto; object-fit: contain; border-radius: 6px; }
+.tactics figcaption { justify-content: center; color: var(--muted); font-size: 12px; }
+.tac-board { min-width: 0; display: grid; gap: 6px; }
+.tac-label { min-height: 28px; }
+.tac-label .tac-pair { margin-left: auto; color: var(--light); font-size: 12px; min-height: 27px; background: var(--deep); border: 1px dashed #795034; }
+.tac-row { display: grid; gap: 6px; grid-template-columns: 30px repeat(4, minmax(0,1fr)); align-items: center; }
+.tac-row button { height: 43px; padding: 0 2px; background: var(--base); color: var(--faint); border-style: dashed; }
+.tac-row button.marked { color: #ffc498; background: #382921; font-size: 12px; border: 1px solid #744a31; line-height: 1.15; flex-wrap: wrap; gap: 0 5px; }
+.tac-row button.marked b { font-variant-numeric: tabular-nums; }
+.tac-row button[aria-expanded=true] { border: 1px solid var(--warm); }
+.tac-editor select { flex: 1; }
+.tac-editor input { max-width: 66px; padding: 5px 8px; }
+.tac-friends { flex-wrap: wrap; }
+.tac-friends button[aria-pressed=true] { border-color: #578871; color: var(--green); background: #1c332e; }
+.tac-reserve select { flex: 1; }
+.tac-advice { display: flex; align-items: center; padding: 10px 12px; gap: 10px; border-radius: 8px; color: var(--light); background: var(--deep); }
+.tac-advice svg { flex-shrink: 0; width: 18px; height: 18px; }
+.tac-advice.combat { color: var(--green); background: #1d302d; }
+.tac-controls button { min-height: 34px; }
+.tac-about { display: grid; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.tac-about div { font-size: 12px; color: var(--muted); }
+.tactics [role=alert] { font-size: 12px; color: var(--light); }
+
+@media(max-width: 660px) {
+  .tac-compare { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .tactics canvas { max-height: 140px; }
+}
+@media(max-width: 550px), (max-height: 560px) {
+  .panel-dialog:has(.tactics) .dialog-content { padding: 10px 14px 12px; gap: 7px; }
+  .tactics { font-size: 12px; gap: 8px; }
+  .tactics button { min-height: 28px; padding: 3px 7px; }
+  .tac-board, .tac-row, .tac-tools, .tac-friends, .tac-editor { gap: 4px; }
+  .tac-row { grid-template-columns: 26px repeat(4, minmax(0,1fr)); }
+  .tac-row button { height: 36px; padding: 1px; }
+  .tac-row button.marked { flex-direction: column; flex-wrap: nowrap; font-size: 11.5px; }
+  .tac-advice { padding: 7px 9px; gap: 8px; }
+  .tac-editor input { max-width: 56px; }
+  .tac-label .tac-pair { font-size: 11.5px; padding: 3px 6px; }
+  .tac-controls button { min-height: 31px; }
+}
