@@ -1,6 +1,6 @@
 # 篝火 Campfire
 
-Windows x64 桌面预览版 0.5.0-preview.13。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.14。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
 **[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
 
@@ -40,6 +40,16 @@ Windows x64 桌面预览版 0.5.0-preview.13。第一款游戏适配器是《流
 **角色偏好** 可在顾问里逐项修正，选择「仅本话题」或在已确认档案下点「记住这项」。记住的项目只保存在本机，在顾问分析预览中会列明本次附带的偏好。不要填写个人信息。仅选中档案或知道槽号不能恢复持久偏好。
 
 **赛季战术** 可用游戏前台的 **Ctrl+Shift+T** 打开。用键盘图标开关「主城与战场快捷提示」，问号里能关闭本次运行的快捷键。只填亲眼看见的敌兵、实际出阵和可用替补，人数不明留空。主城填写的阵容仅在 120 秒内直接进入匹配战场时保留一次。进入后核对或修正，自己在游戏里开战，再点「确认出阵并已开战」，或看见「我已开战」提示后按快捷键确认。目标最多显示 45 秒，同键可撤回。篝火无法从地图名知道你派了哪些兵或是否已经开战，不代操作游戏。
+
+## 构筑目标和换装试算
+
+从「设置与工具 → BD 顾问」进入。确认当前角色后点「新建路线」，每个阶段只记最想追的大点、属性和换装条件。「贴到右侧」显示当前阶段，点勾后再推进。也可以在输入框旁的问号里选「贴出下一步」。
+
+开启语音输入并允许直接贴屏后，连着说「篝火，贴出下一步」或「篝火，把我接下来要追的三个属性贴在右边」。这两句只读本角色的目标。「把这三条属性留下」仍然使用刚查看或手选的装备属性。未填写的属性不会补猜。
+
+「导入构筑」接受 PoB2 导出码或 XML，临时快照默认留在本机 15 分钟。目标和本人分开导入，之后的游戏变化需手动更新。选「用于提问」只生成可编辑草稿，保留可辨认的目标或同配置的换装数值与限制。核对预览后再决定是否发给 DeepSeek。不会自动带入 PoB 原文、物品名、角色名、链接和笔记。
+
+试算是可选功能，在「管理 BD」里安装或移除。首次按需从上游下载约 473 MiB，支持离线安装。请核对技能、武器组和敌人配置。数值只适用于当前模拟条件。支持的底材、未计算项、安装办法和复验步骤见 [BD 顾问说明](crates/core/src/builds/POB2.md)。
 
 ## 快速查价
 
@@ -244,7 +254,19 @@ node scripts/pins-smoke.cjs target/release $env:CAMPFIRE_PIN_EVIDENCE
 - Windows 朗读只播报主动提醒，初始关闭，优先使用系统慧慧语音，找不到时尝试默认语音。手动操作会停止当前播报。后台只记录一次提醒，未启用朗读时关窗后需要重开才看到。
 - 手动验收按试用说明执行。测试自动覆盖不明状态不误报、八秒边界、取消、过期、同区死亡、优先级、冷却、静音和模型上下文。数值阈值仍需真人游戏校准。
 
+### 构筑与顾问回归
+
+Windows 构建后可使用虚构角色和仅监听本机的模拟模型复核交接。默认不要求安装语音包、PoB2 或提供 API 密钥。请串行运行。
+
+```powershell
+node scripts/owner-tools-smoke.cjs target/release
+node scripts/builds-workbench.cjs target/release
+node scripts/advisor-smoke.cjs target/release .tools/advisor-check
+```
+
 ## 许可与来源
+
+[Path of Building Community for PoE2 v0.28.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.28.0) 另行按需安装。主代码 © 2016 David Gowor，采用 MIT 许可。第三方组件见[上游许可](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/v0.28.0/LICENSE.md)，游戏数据权利归 Grinding Gear Games。安装目录保留上游许可，篝火包不内置其程序、脚本、图表或数据。
 
 Copyright © 2026 Monokero 和篝火贡献者。原创代码以 [GNU GPL 3.0](LICENSE)（GPL-3.0-only）发布。每次发行均提供对应版本的 Git 源码标签。欢迎提交修复与体验反馈，请勿在公开 Issue 中粘贴个人日志、角色名或本机连接令牌。
 

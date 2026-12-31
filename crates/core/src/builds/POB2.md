@@ -40,6 +40,6 @@
 
 ## 工程复验
 
-在 Windows 工作树内使用项目原有工具链，运行 `cargo test --offline --locked -p campfire-core builds::`、`cargo build --offline --locked -p campfire-core` 和 `npm run build`。再运行 `node scripts/builds-workbench.cjs target/debug`，用隐藏 Edge 和隔离后台测试合成角色、贴屏、导入与取消。Rust 测试中的忽略项由此脚本专门启动。
+在 Windows 工作树内使用项目原有工具链，运行 `cargo test --offline --locked -p campfire-core builds::`、`cargo build --offline --locked -p campfire-core` 和 `npm run build`。再运行 `node scripts/builds-workbench.cjs target/debug`，用无头 Edge 和隔离后台测试合成角色切换、贴屏、导入与取消，并用本机模拟服务验证草稿须确认才发送。运行 `node scripts/owner-tools-smoke.cjs target/debug` 核对旧档迁移、跨角色隔离、凭据失效和删除重试。
 
 有独立的合成核对样本时，可运行 `node scripts/builds-engine.cjs target/debug <样本目录> <证据目录>`。此脚本使用专用的虚构 85 级地狱阔步样本及固定断言，需准备 build.xml、同一份 build.code、仅换戒指的 resist.xml 和上游文件 portable.zip、wrapper.lua、runtime/_SimpleGraphic.def.lua。加 `--online` 才下载上游资源。请勿使用玩家导出数据。核对样本和第三方文件不随应用分发。
