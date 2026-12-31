@@ -9,7 +9,7 @@ fs.mkdirSync(dir,{recursive:true})
 const calls=[]
 let key='sk-test-'+randomUUID(), behavior, held, qa, page
 const searchResults=[
-  {title:'国服合成攻略 0.5.0 · 双持',url:'https://poe2.qq.com/a',summary:'模拟资料甲，仅供验收，侧重刷图。',date:'2026-12-08T10:00:00+08:00'},
+  {title:'国服合成攻略 1.0.0 · 双持',url:'https://poe2.qq.com/a',summary:'模拟资料甲，仅供验收，侧重刷图。',date:'2026-12-08T10:00:00+08:00'},
   {title:'国际服合成攻略 0.4.0',url:'https://www.pathofexile.com/b',snippet:'模拟资料乙，仅供验收，侧重首领。',date:null},
   {title:'恶意页面',url:'javascript:alert(1)',snippet:'绝不能执行'},
   {title:'本地地址',url:'https://127.0.0.1/p',summary:'绝不访问'},
@@ -23,6 +23,8 @@ const server=http.createServer(async(req,res)=>{
   const body=JSON.parse(Buffer.concat(data).toString())
   calls.push({body,path:req.url})
   if(behavior==='hold'){held=res;return}
+  if(behavior==='broken-utf8'){res.end(Buffer.from([123,34,0xff,34,125]));return}
+  if(behavior==='oversize'){res.end(Buffer.alloc(270*1024,65));return}
   if(behavior==='redirect'){res.writeHead(302,{Location:'/not-allowed'});res.end();return}
   if(typeof behavior==='number'){res.writeHead(behavior);res.end('{}');return}
   if(req.url==='/v1/tools/search'){
@@ -145,18 +147,28 @@ async function run(){
   await input.press('Enter')
   await box('公开检索词').fill(search.query)
   await click('预览检索')
+  await click('修改')
+  assert.equal(await box('公开检索词').inputValue(),search.query)
+  await click('预览检索')
   await text('确认检索一次')
   await shot('01-search-preview')
   assert.equal(calls.length,0)
   await click('确认检索一次')
-  await text('国服合成攻略 0.5.0 · 双持')
+  await text('国服合成攻略 1.0.0 · 双持')
   assert.deepEqual(calls[0].body,{type:'text',query:search.query,count:5,need_content:false})
   assert.equal(await page.locator('.adv-source').count(),2)
+  const chosen=page.getByRole('checkbox',{name:/国服合成攻略/})
+  await chosen.check()
   await page.getByLabel('筛选区服').selectOption({label:'国服线索'})
   assert.equal(await page.locator('.adv-source').count(),1)
+  assert(!await chosen.isChecked())
+  await chosen.check()
   await page.getByLabel('筛选版本').selectOption({label:'提及 0.4.0'})
   assert.equal(await page.locator('.adv-source').count(),0)
-  await page.getByLabel('筛选版本').selectOption({label:'提及 0.5.0'})
+  assert.equal(await page.getByRole('button',{name:/分析所选/}).count(),0)
+  await page.getByLabel('筛选版本').selectOption({label:'提及 1.0.0'})
+  assert(!await chosen.isChecked())
+  assert.equal(await box('公开检索词').inputValue(),search.query)
   await shot('02-results')
   await page.getByRole('checkbox',{name:/国服合成攻略/}).check()
   await click('分析所选 (1)')
@@ -245,6 +257,14 @@ async function run(){
   await ipc({type:'cancel'})
   await waitUntil(()=>held.destroyed)
   assert.equal((await state()).usage.total.unknown,1)
+  for(const invalid of ['broken-utf8','oversize']){
+    behavior=invalid
+    await confirm(search);await ready()
+    const r=await state()
+    assert(r.error&&!r.sources.length)
+  }
+  assert.equal((await state()).usage.total.unknown,3)
+  console.log('PASS reviewed keywords preserved, region/version change cleared selections, invalid UTF-8 and oversize responses never offered as evidence')
   behavior=undefined
   const scene=scope()
   const ticket=(await ipc({type:'stage_rows',until:Date.now()+900,rows:'候选「临时鞋」\n最大生命 22'},scene)).ticket
