@@ -182,6 +182,29 @@ fn reversible_actions_only_after_double_opt_in_and_failed_route_falls_back() {
 }
 
 #[test]
+fn a_build_target_is_not_the_three_item_values_or_an_ambiguous_utterance() {
+    use super::super::gate::command;
+    assert_eq!(command("贴出下一步"), Some(LocalAction::BuildNext {}));
+    assert_eq!(
+        command("把我接下来要追的三个属性贴在右边"),
+        Some(LocalAction::BuildAttributes {})
+    );
+    assert!(matches!(
+        command("把这三条属性留下"),
+        Some(LocalAction::Pin { count: Some(3), .. })
+    ));
+    for text in [
+        "把三个属性贴在右边",
+        "不要贴出下一步",
+        "你问篝火下一步追什么",
+        "贴出下一步吗",
+        "贴出下一步然后搜索攻略",
+    ] {
+        assert_eq!(command(text), None);
+    }
+}
+
+#[test]
 fn current_map_needs_explicit_local_grammar_and_an_available_map() {
     let exact = "这张图还有什么没做";
     assert_eq!(

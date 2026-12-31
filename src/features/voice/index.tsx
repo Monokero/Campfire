@@ -4,14 +4,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { AudioLines, Check, Download, Mic, MicOff, Pause, Pin, Trash2 } from 'lucide-react'
 import { Dialog, IconButton } from '../../Controls'
 import './voice.css'
+import type { LocalIntent as LocalAction } from '../../api'
 
 type Wake = 'campfire' | 'pine'
-type LocalAction =
-  | { type: 'map_todo' }
-  | { type: 'read_item' }
-  | { type: 'pin'; side?: 'left' | 'right'; count?: 1 | 2 | 3 }
-  | { type: 'hide_pins'; target: 'last' | 'all' }
-  | { type: 'memo'; text: string }
 type Intent = LocalAction | { type: 'look' }
 type Props = {
   scope: string
@@ -92,6 +87,8 @@ function suggestion(s: Status, text: string): { title: string; action: Intent } 
   if (s.intent) {
     if (s.intent.type === 'map_todo') return { title: '查看本图待办', action: s.intent }
     if (s.intent.type === 'read_item') return { title: '查看已交付装备', action: s.intent }
+    if (s.intent.type === 'build_next') return { title: '贴出构筑下一步', action: s.intent }
+    if (s.intent.type === 'build_attributes') return { title: '贴出目标属性', action: s.intent }
     if (s.intent.type === 'pin' && s.intent.count === 3) return { title: '贴出已选三条', action: s.intent }
     const title = s.intent.type === 'pin' ? '确认贴屏' : s.intent.type === 'memo' ? '贴为临时便签' : '确认收起'
     return { title, action: s.intent }

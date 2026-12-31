@@ -42,6 +42,8 @@ pub(super) fn direct_hint(action: &LocalAction) -> Option<&'static str> {
         LocalAction::Pin { count: Some(_), .. } => Some("装备属性"),
         LocalAction::Pin { .. } => Some("已贴到屏幕"),
         LocalAction::ReadItem {} => Some("装备查询"),
+        LocalAction::BuildNext {} => Some("构筑下一步"),
+        LocalAction::BuildAttributes {} => Some("构筑目标属性"),
         LocalAction::MapTodo {} => Some("本图待办"),
         LocalAction::HidePins { .. } => Some("已收起贴屏"),
         LocalAction::Memo { .. } => None, // free text always requires review
@@ -65,6 +67,12 @@ pub fn command(text: &str) -> Option<LocalAction> {
         "看看装备" | "看刚复制的装备" | "帮我看看我刚复制的这件装备" => {
             return Some(ReadItem {});
         }
+        "贴出下一步" | "贴出构筑下一步" | "下一步追什么" => {
+            return Some(BuildNext {});
+        }
+        "把我接下来要追的三个属性贴在右边"
+        | "把我接下来要追的三条属性贴在右边"
+        | "贴出目标属性" => return Some(BuildAttributes {}),
         "把这三条属性留下" | "留下这三条属性" => {
             return Some(Pin {
                 side: None,

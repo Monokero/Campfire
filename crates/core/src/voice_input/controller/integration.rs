@@ -34,7 +34,12 @@ fn utterance(
             chunk = frames.next();
         }
         controller.tick(&engine.scene_scope(), true, false, |intent| {
-            let result = engine.local_tool(intent, Some(pins), handoff, 5000, true);
+            let tools = crate::engine::LocalTools {
+                pins: Some(pins),
+                items: handoff,
+                builds: None,
+            };
+            let result = engine.local_tool(intent, &tools, 5000, true);
             routed = result.is_ok();
             routed
         });

@@ -74,6 +74,8 @@ pub enum Target {
 pub enum LocalAction {
     MapTodo {},
     ReadItem {},
+    BuildNext {},
+    BuildAttributes {},
     Pin {
         #[serde(skip_serializing_if = "Option::is_none")]
         side: Option<Side>,

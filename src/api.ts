@@ -62,7 +62,7 @@ export type ChatCommand =
   | { op: 'typed'; scope: string; text: string }
   | { op: 'local'; scope: string; action: LocalIntent }
 export type LocalIntent =
-  | { type: 'map_todo' | 'read_item' }
+  | { type: 'map_todo' | 'read_item' | 'build_next' | 'build_attributes' }
   | { type: 'pin'; side?: 'left' | 'right'; count?: 1 | 2 | 3 }
   | { type: 'hide_pins'; target: 'last' | 'all' }
   | { type: 'memo'; text: string }

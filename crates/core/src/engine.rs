@@ -8,6 +8,8 @@ use campfire_protocol::{credential::Operation, model::Startup};
 mod chats;
 #[cfg(windows)]
 mod local_tools;
+#[cfg(windows)]
+pub use local_tools::LocalTools;
 
 /// Normalized evidence from an adapter. Historical signals may update labels but never arm timers.
 pub enum Signal {

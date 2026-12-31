@@ -8,6 +8,18 @@ use campfire_protocol::{
     voice_input::{LocalAction, Side, Target},
 };
 
+// Only read access to already confirmed, scope-matched local goals.
+// No model, web, game action, arbitrary text or owner ID crosses this seam.
+pub trait BuildHints {
+    fn next_hint(&self, scope: &str) -> Option<String>;
+    fn attributes_hint(&self, scope: &str) -> Option<String>;
+}
+pub struct LocalTools<'a> {
+    pub pins: Option<&'a pins::Pins>,
+    pub items: &'a perception::Controller,
+    pub builds: Option<&'a dyn BuildHints>,
+}
+
 impl<A: Adapter> Engine<A> {
     pub fn map_epoch(&self) -> u64 {
         self.notices.epoch
@@ -18,8 +30,7 @@ impl<A: Adapter> Engine<A> {
     pub fn manual_tool(
         &self,
         action: &mut Action,
-        pins: Option<&pins::Pins>,
-        perception: &perception::Controller,
+        tools: &LocalTools<'_>,
         now: u64,
     ) -> Option<String> {
         let Action::Chat(cmd) = action else {
@@ -38,7 +49,10 @@ impl<A: Adapter> Engine<A> {
                 let plain = text.trim();
                 let Some(intent) = voice_input::command(plain.trim_end_matches(['?', '？']))
                     .filter(|cmd| {
-                        !plain.ends_with(['?', '？']) || matches!(cmd, LocalAction::MapTodo {})
+                        !plain.ends_with(['?', '？'])
+                            || matches!(cmd, LocalAction::MapTodo {})
+                            || (matches!(cmd, LocalAction::BuildNext {})
+                                && plain.trim_end_matches(['?', '？']) == "下一步追什么")
                     })
                 else {
                     cmd.operation = Operation::Say {
@@ -53,7 +67,7 @@ impl<A: Adapter> Engine<A> {
         };
         *action = Action::State;
         Some(
-            self.local_tool(intent, pins, perception, now, false)
+            self.local_tool(intent, tools, now, false)
                 .unwrap_or_else(str::to_owned),
         )
     }
@@ -61,13 +75,13 @@ impl<A: Adapter> Engine<A> {
     pub fn local_tool(
         &self,
         intent: LocalAction,
-        pins: Option<&pins::Pins>,
-        perception: &perception::Controller,
+        tools: &LocalTools<'_>,
         now: u64,
         hands_free: bool,
     ) -> Result<String, &'static str> {
         let scope = self.scene_scope();
-        let board = || pins.ok_or("贴屏暂不可用，请在篝火工作台查看。");
+        let perception = tools.items;
+        let board = || tools.pins.ok_or("贴屏暂不可用，请在篝火工作台查看。");
         let brief = |text: String| {
             if hands_free {
                 board()?.hint(&scope, &text)?;
@@ -76,6 +90,35 @@ impl<A: Adapter> Engine<A> {
         };
         match intent {
             LocalAction::MapTodo {} => brief(self.map_todo(now)),
+            LocalAction::BuildNext {} | LocalAction::BuildAttributes {} => {
+                if self.journal.tool_profile().is_none() {
+                    return brief("请先在角色档案中确认本人，再查看构筑目标。".into());
+                }
+                let attrs = matches!(intent, LocalAction::BuildAttributes {});
+                let Some(text) = tools.builds.and_then(|builds| {
+                    if attrs {
+                        builds.attributes_hint(&scope)
+                    } else {
+                        builds.next_hint(&scope)
+                    }
+                }) else {
+                    return brief(
+                        if attrs {
+                            "本阶段暂无目标属性，请先在「构筑目标」补充。"
+                        } else {
+                            "还没有本档的下一步，请先设置「构筑目标」。"
+                        }
+                        .into(),
+                    );
+                };
+                board()?.show_text(&scope, &text, pins::Side::Right)?;
+                Ok(if attrs {
+                    "已贴本阶段的目标属性。"
+                } else {
+                    "已贴构筑下一步。"
+                }
+                .into())
+            }
             LocalAction::ReadItem {} => {
                 let Some(text) = perception.item_hint(&scope) else {
                     return brief(perception.handoff_help(&scope).into());

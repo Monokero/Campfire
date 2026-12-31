@@ -124,6 +124,12 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     let pins = pins::Pins::start(mode, &dir);
     #[cfg(windows)]
+    let tools = engine::LocalTools {
+        pins: pins.as_ref(),
+        items: &perception,
+        builds: None,
+    };
+    #[cfg(windows)]
     if let Some(pins) = &pins {
         pins.sync(&engine.scene_scope());
     }
@@ -191,9 +197,7 @@ fn serve(inherit: bool) -> io::Result<()> {
                         pins.dismiss_hint();
                     }
                 }
-                engine
-                    .local_tool(intent, pins.as_ref(), &perception, now, true)
-                    .is_ok()
+                engine.local_tool(intent, &tools, now, true).is_ok()
             });
         }
         #[cfg(windows)]
@@ -239,7 +243,7 @@ fn serve(inherit: bool) -> io::Result<()> {
                         speaker.stop();
                     }
                     #[cfg(windows)]
-                    let feedback = engine.manual_tool(&mut action, pins.as_ref(), &perception, now);
+                    let feedback = engine.manual_tool(&mut action, &tools, now);
                     #[cfg(windows)]
                     if controls.handle(&mut action) {
                         engine.journal.configure_checklist(controls.priorities());
