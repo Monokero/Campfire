@@ -164,6 +164,11 @@ impl Sense {
         if samples.is_empty() || samples.len() > 16_000 * 20 {
             return Err(DECODE_ERROR);
         }
+        // Even bypassing the energy gate, a silent buffer must not yield a
+        // hallucinated transcript from the offline decoder.
+        if samples.iter().all(|&x| x == 0) {
+            return Ok(String::new());
+        }
         let audio: Vec<f32> = samples.iter().map(|&x| f32::from(x) / 32768.).collect();
         // SAFETY: each call owns a fresh stream. Input is valid for the entire
         // decode. The C string is parsed and released before the stream.

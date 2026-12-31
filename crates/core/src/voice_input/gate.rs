@@ -33,10 +33,27 @@ fn strip_wake(text: &str, wake: Wake) -> Option<&str> {
         .map(|s| s.trim_matches(separator))
 }
 
+pub(super) fn revised_command(text: &str, wake: Wake) -> Option<LocalAction> {
+    command(strip_wake(text, wake).unwrap_or(text))
+}
+
+pub(super) fn direct_hint(action: &LocalAction) -> Option<&'static str> {
+    match action {
+        LocalAction::Pin { .. } => Some("已贴到屏幕"),
+        LocalAction::ReadItem {} => Some("已查看本机装备"),
+        LocalAction::MapTodo {} => Some("已贴当前地图待办"),
+        LocalAction::HidePins { .. } => Some("已收起贴屏"),
+        LocalAction::Memo { .. } => None, // free text always requires review
+    }
+}
+
 pub fn command(text: &str) -> Option<LocalAction> {
     use LocalAction::*;
     let text = text.trim_matches(separator);
-    let side = match text {
+    // Only an imperative ending. In particular do not collapse 吗/嘛/呢
+    // or guesses about homophones into authorisation.
+    let phrase = text.strip_suffix('吧').unwrap_or(text);
+    let side = match phrase {
         "这张图还有什么没做"
         | "这张图还有什么没拿"
         | "这张图还漏了什么"
@@ -44,6 +61,15 @@ pub fn command(text: &str) -> Option<LocalAction> {
         | "这张地图还有什么没拿"
         | "当前地图还有什么没做"
         | "这张图还有哪些奖励没拿" => return Some(MapTodo {}),
+        "看看装备" | "看刚复制的装备" | "帮我看看我刚复制的这件装备" => {
+            return Some(ReadItem {});
+        }
+        "把这三条属性留下" | "留下这三条属性" => {
+            return Some(Pin {
+                side: None,
+                count: Some(3),
+            });
+        }
         "贴右边" | "贴到右边" | "贴在右边" | "把刚才那条贴在右边" | "把刚才那条贴到右边" => {
             Some(Side::Right)
         }
@@ -51,7 +77,8 @@ pub fn command(text: &str) -> Option<LocalAction> {
             Some(Side::Left)
         }
         "贴上去" | "把刚才那条贴上去" => None,
-        "收起来" | "收起" | "收起刚才那张" | "收起最后一张" => {
+        "收起来" | "收起" | "收起刚才那张" | "收起最后一张" | "把刚才那个收起来" =>
+        {
             return Some(HidePins {
                 target: Target::Last,
             });
@@ -157,7 +184,7 @@ impl Gate {
             return Event::Waiting;
         }
         let action = command(body);
-        let direct = action.is_some()
+        let direct = action.as_ref().and_then(direct_hint).is_some()
             && addressed.is_some()
             && prefix
             && self.loud >= 12
@@ -218,7 +245,23 @@ impl Gate {
         let frames = self.audio.len() / FRAME;
         if self.quiet >= 34 {
             let event = if !self.ignoring && self.voiced >= 8 {
-                let raw = recognize(&self.audio[..self.audio.len() - 20 * FRAME])?;
+                // Keep the original, untrimmed wake check. For an already
+                // addressed utterance, remove at most 80 ms of quiet pre-roll
+                // before decoding the complete sentence. Preserve >=60 ms
+                // before the first VAD hit. Never rewrite a mistaken wake.
+                let skip = if self.prefix {
+                    self.audio
+                        .as_chunks::<FRAME>()
+                        .0
+                        .iter()
+                        .take(4)
+                        .take_while(|f| f.iter().all(|x| x.unsigned_abs() < 190))
+                        .count()
+                        * FRAME
+                } else {
+                    0
+                };
+                let raw = recognize(&self.audio[skip..self.audio.len() - 20 * FRAME])?;
                 Some(self.finish(&raw))
             } else {
                 None
@@ -276,7 +319,7 @@ mod tests {
         }
         for s in [
             "篝火，替我发消息",
-            "篝火，看刚复制的装备",
+            "篝火，读取剪贴板上的装备",
             "篝火，帮我截图",
             "篝火，收起来吗",
             "篝火，贴右边，算了",
@@ -303,7 +346,7 @@ mod tests {
         assert!(matches!(
             gate.finish("篝火，帮我记一下，回城换戒指"),
             Event::Review(Turn {
-                direct: true,
+                direct: false,
                 action: Some(LocalAction::Memo { .. }),
                 ..
             })
@@ -319,6 +362,83 @@ mod tests {
             Event::Review(Turn { direct: false, .. })
         ));
         assert!(matches!(gate.finish("收起来"), Event::Waiting));
+    }
+    #[test]
+    fn local_commands_reject_guesses_multistep_and_private_text() {
+        let mut gate = Gate::new(Wake::Campfire);
+        gate.loud = 13;
+        for voice in [
+            "看看装备",
+            "看看装备吧",
+            "看刚复制的装备",
+            "帮我看看我刚复制的这件装备",
+        ] {
+            gate.prefix = true;
+            assert!(matches!(
+                gate.finish(&format!("篝火，{voice}。")),
+                Event::Review(Turn {
+                    action: Some(LocalAction::ReadItem {}),
+                    direct: true,
+                    ..
+                })
+            ));
+        }
+        for phrase in [
+            "看看装备吗",
+            "看看装备嘛",
+            "查看截图",
+            "我说看看装备",
+            "不要看看装备",
+            "抗钢复制的装备",
+            "贴右边不对",
+            "贴到右边吧算了",
+            "帮我把这件装备拿去查价",
+            "看刚复制的装备并发给别人",
+            "把这两条属性留下",
+            "把三条留给我",
+            "把刚才那个收起来吧不要",
+            "把刚才那张收起来吗",
+        ] {
+            gate.prefix = true;
+            assert!(
+                matches!(
+                    gate.finish(&format!("篝火，{phrase}")),
+                    Event::Review(Turn {
+                        action: None,
+                        direct: false,
+                        ..
+                    })
+                ),
+                "{phrase}"
+            );
+        }
+        for phrase in ["勾火看看装备", "刚才说篝火看看装备", "你好小松看看装备"]
+        {
+            gate.prefix = true;
+            assert!(matches!(
+                gate.finish(phrase),
+                Event::Review(Turn { direct: false, .. })
+            ));
+        }
+        assert_eq!(
+            command("把这三条属性留下"),
+            Some(LocalAction::Pin {
+                side: None,
+                count: Some(3)
+            })
+        );
+        assert_eq!(
+            command("把刚才那个收起来"),
+            Some(LocalAction::HidePins {
+                target: Target::Last
+            })
+        );
+        assert_eq!(
+            command("记一下回城吧"),
+            Some(LocalAction::Memo {
+                text: "回城吧".into()
+            })
+        );
     }
     #[test]
     fn silence_does_not_decode_and_an_empty_wake_expires() {

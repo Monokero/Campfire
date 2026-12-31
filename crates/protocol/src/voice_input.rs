@@ -31,6 +31,7 @@ pub enum Control {
     Stop,
     Install,
     Review,
+    Revise { id: u64, text: String },
     Discard { id: u64 },
 }
 #[derive(Deserialize, Serialize)]
@@ -72,6 +73,7 @@ pub enum Target {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LocalAction {
     MapTodo {},
+    ReadItem {},
     Pin {
         #[serde(skip_serializing_if = "Option::is_none")]
         side: Option<Side>,
