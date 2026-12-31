@@ -138,6 +138,7 @@ pub struct Journal {
     path: Option<PathBuf>,
     save_error: bool,
     unreadable: bool,
+    cleanup_after: u64,
     visited: Vec<String>,
     area: String,
     pub focus: String,
@@ -157,6 +158,7 @@ impl Journal {
             path: None,
             save_error: false,
             unreadable: false,
+            cleanup_after: 0,
             visited: vec![],
             area: String::new(),
             focus: String::new(),
@@ -205,12 +207,38 @@ impl Journal {
         if self.path.is_some() {
             self.ensure_tool_key();
         }
-        let Some(path) = &self.path else { return };
+        self.save_error = self.save_to_disk().is_err();
+    }
+    fn save_to_disk(&self) -> std::io::Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
         let temp = path.with_extension("json.tmp");
         let bytes = serde_json::to_vec(&self.save).expect("checklist is serializable");
-        self.save_error = fs::write(&temp, bytes)
-            .and_then(|_| fs::rename(&temp, path))
-            .is_err();
+        fs::write(&temp, bytes)?;
+        fs::rename(&temp, path)
+    }
+    pub fn cleanup_pending(&self) -> bool {
+        !self.save.retired_keys.is_empty()
+    }
+    /// Only a successful save can retire an owner. Removal and acknowledgement
+    /// must both be repeatable after a crash, a locked file or a full disk.
+    #[cfg(any(windows, test))]
+    pub fn sweep_retired(&mut self, now: u64, mut forget: impl FnMut(&str) -> bool) {
+        if !self.cleanup_pending()
+            || now < self.cleanup_after
+            || self.save_error
+            || self.unreadable
+            || self.path.is_none()
+        {
+            return;
+        }
+        self.cleanup_after = now.saturating_add(5000);
+        let pending = self.save.retired_keys.clone();
+        self.save.retired_keys.retain(|id| !forget(id));
+        if pending.len() != self.save.retired_keys.len() && self.save_to_disk().is_err() {
+            self.save.retired_keys = pending;
+        }
     }
     fn marks(&self) -> &BTreeMap<String, String> {
         &self.save.slots[(self.save.profile - 1) as usize]
@@ -426,7 +454,7 @@ impl Journal {
             can_delete: !self.unreadable,
             delete_error: self.identity.delete_error,
             tools_ready: self.tool_profile().is_some(),
-            cleanup_pending: !self.save.retired_keys.is_empty(),
+            cleanup_pending: self.cleanup_pending(),
             explicit_creation: self.save.explicit_creation,
             revision: self.revision(),
             locked: self.locked(),

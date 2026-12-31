@@ -1,0 +1,85 @@
+.panel-dialog:has(.advisor) {
+  width:min(550px,calc(100vw - 24px));
+  max-height:calc(100dvh - 24px);
+  overflow:hidden;
+}
+.panel-dialog:has(.advisor)>.dialog-content {
+  max-height:calc(100dvh - 28px);
+  grid-template-rows:auto minmax(0,1fr);
+  grid-template-columns:minmax(0,1fr);
+  gap:14px;
+}
+.panel-dialog:has(.advisor) .dialog-head h2 { margin-right:auto }
+.advisor { display:flex; flex-direction:column; gap:14px; min-height:0; min-width:0; font-size:14px }
+.adv-scroll,.adv-plan,.advisor-prefs,.advisor-option,.adv-alert {
+  display:grid; align-content:start; gap:12px; grid-template-columns:minmax(0,1fr);
+}
+.adv-scroll { overflow-y:auto; overscroll-behavior:contain; min-height:0; padding:2px 5px 4px 2px; scrollbar-width:thin; scrollbar-color:#9b7b5f var(--base) }
+.adv-scroll::-webkit-scrollbar {width:7px}
+.adv-scroll::-webkit-scrollbar-thumb {background:#80654e;border-radius:7px}
+.adv-scroll::-webkit-scrollbar-track {background:var(--base)}
+.adv-summary p {color:var(--light);font-size:13px;line-height:1.4}
+.adv-filters {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.adv-tabs, .advisor footer,.advisor-row,.advisor-money,.advisor .adv-link,.advisor .advisor-edit,.advisor label {
+  display:flex; align-items:center; gap:8px;
+}
+.adv-tabs { border-bottom:1px solid var(--line); gap:2px }
+.adv-tabs button {
+  background:none; color:var(--muted); border:none; border-bottom:2px solid transparent;
+  border-radius:0; padding:7px 12px;
+}
+.adv-tabs button[aria-pressed=true] { color:var(--light); border-color:var(--warm) }
+.advisor .advisor-option button[aria-pressed=true] { color:var(--light);background:var(--glow);border-color:var(--warm) }
+.advisor footer { justify-content:flex-end; flex-wrap:wrap }
+.advisor small,.advisor summary { color:var(--muted); font-size:12.5px; line-height:1.6 }
+.advisor summary { cursor:pointer }
+.advisor summary:hover, .advisor .text-button { color:var(--light) }
+.advisor input:not([type=checkbox]), .advisor textarea, .advisor select {
+  font:inherit; min-width:0; width:100%; color:var(--text); background:var(--base); border-radius:8px;
+  line-height:1.6; padding:8px 10px; border:1px solid var(--line); resize:vertical;
+}
+.advisor textarea { min-height:65px }
+.advisor textarea.adv-query { min-height:40px }
+.advisor label input[type=checkbox] { margin:0; padding:0; width:16px; height:16px; accent-color:var(--warm); flex:none }
+.advisor label { font-size:13px; cursor:pointer }
+.advisor input:focus-visible,.advisor select:focus-visible { outline:2px solid var(--warm); outline-offset:-1px }
+.advisor article,.adv-plan pre,.advisor-option,.adv-alert { background:var(--surface); padding:12px; border-radius:8px }
+.advisor article p,.adv-plan p,.advisor pre,.advisor article strong {
+  overflow-wrap:anywhere; white-space:pre-wrap; font:inherit; line-height:1.65;
+}
+.advisor article p,.adv-plan pre { color:var(--text) }
+.advisor pre { font-size:13px; margin:6px 0; user-select:text }
+.adv-crop { max-width:100%; max-height:200px; display:block; object-fit:contain; margin:6px auto }
+.advisor .adv-link,.advisor .advisor-edit { width:100%; justify-content:flex-start; text-align:left; min-width:0 }
+.adv-link svg:last-child,.advisor-edit svg:last-child,.advisor-row>small { margin-left:auto; flex:none }
+.advisor .adv-link span,.advisor-edit strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.advisor .advisor-edit { border-color:transparent; background:transparent; padding:8px 4px }
+.advisor .advisor-edit:hover { background:var(--hover) }
+.advisor .advisor-edit>span { color:var(--muted); min-width:54px }
+.advisor-row { flex-wrap:wrap }
+.advisor-row .advisor-edit { flex:1 }
+.advisor-row>small:first-child {margin-left:0}
+.advisor-money { margin-left:auto; max-width:185px }
+.advisor-money select,.advisor-money input { flex:1 }
+.advisor-money select { min-width:83px }
+.advisor .adv-source { display:grid; gap:5px; grid-template-columns:minmax(0,1fr) }
+.adv-source label { font-size:14px; align-items:flex-start; overflow-wrap:anywhere; line-height:1.45 }
+.adv-source input { margin-top:2px }
+.adv-source .text-button { justify-self:start; font-size:12px; padding:2px; white-space:normal;overflow-wrap:anywhere }
+.adv-answer strong { color:var(--light) }
+.adv-answer p { user-select:text }
+.adv-alert { background:var(--glow); gap:5px }
+.adv-alert button { justify-self:start }
+.adv-count { display:grid; grid-template-columns:repeat(5,1fr); text-align:right; font-size:12px; row-gap:6px; margin:10px 0 }
+.adv-count span:first-child { text-align:left }
+.adv-count>div { display:contents }
+.adv-empty { display:grid; gap:12px; justify-items:center; color:var(--light); padding:20px 0 }
+@media(max-height:560px),(max-width:510px){
+  .panel-dialog:has(.advisor)>.dialog-content { padding:10px 14px; gap:8px }
+  .advisor,.adv-scroll,.adv-plan,.advisor-prefs { gap:8px }
+  .advisor footer { gap:5px }
+  .advisor footer button {font-size:13px; padding:6px 8px }
+  .advisor article,.adv-plan pre,.adv-alert { padding:8px }
+  .advisor article p,.advisor p {font-size:13px;line-height:1.5}
+  .adv-crop { max-height:120px }
+}

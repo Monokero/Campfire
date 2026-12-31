@@ -237,7 +237,8 @@ main .composer .entry > textarea {
   .panel-dialog:has(.tool-list) .dialog-content { padding-block: 12px; gap: 8px; }
   .tool-list { gap: 0; }
   .tool-shelf .icon-button { height: 51px; font-size: 12px; }
-  .tool-list > button { padding: 5px 8px; min-height: 33px; }
+  .tool-list > button { padding: 4px 8px; min-height: 32px; }
+  .tool-list > small { margin-top: 4px; }
   .tool-list hr { margin-block: 6px; }
 }
 @media (max-width: 620px) {

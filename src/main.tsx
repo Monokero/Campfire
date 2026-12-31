@@ -18,12 +18,15 @@ import { VoiceInput } from './features/voice'
 import './theme.css'
 import './shell.css'
 import { usePerception } from './features/perception'
+import { wantsSearch, type Material as AdvisorMaterial } from './features/advisor/api'
+import type { Ticket as TacticsCrop } from './features/tactics/crop'
 import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
 import { PinAction, PinsPanel } from './features/pins'
 
+const AdvisorPanel = lazy(() => import('./features/advisor').then(m => ({ default: m.AdvisorPanel })))
 const TacticsPanel = lazy(() => import('./features/tactics').then(m => ({ default: m.TacticsPanel })))
-type Modal = 'tactics' | 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
+type Modal = 'advisor' | 'tactics' | 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
 type Send = (type: Action | ChatCommand, value?: string) => void
 const locations = { town: '回到城镇', field: '野外探索', unknown: '等你报点' }
 const sources = {
@@ -151,6 +154,7 @@ function Preferences({ s, send, open, close }: PaneProps & { open: Expand; close
     <Dialog title="设置与工具" icon={<Settings2 />} close={close}>
       <div className="tool-list">
         <nav className="tool-shelf" aria-label="游戏工具">
+          <IconButton label="图文顾问" tip="比较装备、查攻略与角色偏好" aria-haspopup="dialog" onClick={() => open('advisor')}><Sparkles />图文顾问</IconButton>
           <IconButton label="赛季战术" tip="核对兵卡与战场 · Ctrl+Shift+T" aria-haspopup="dialog" onClick={() => open('tactics')}><Swords />赛季战术</IconButton>
           <IconButton label="图文贴屏" tip="把文字或图片留在屏幕上" aria-haspopup="dialog" onClick={() => open('pins')}><StickyNote />图文贴屏</IconButton>
         </nav>
@@ -203,7 +207,7 @@ function Status({ s, open }: {s: Session; open: Expand}) {
   )
 }
 
-function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
+function Conversation({ s, send, open, modal, close }: PaneProps & { open: Expand; modal: Modal | null; close: () => void }) {
   const [input, setInput] = useState('')
   const [feedback, tell] = useState('')
   const external = useRef(false)
@@ -223,7 +227,30 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
     return () => clearTimeout(timer)
   }, [feedback])
   useEffect(() => { tell('') }, [s.sensing.area, s.sensing.loading, scope])
-  const inspect = usePerception({ scope, signal: s.perception, onDraft: draft, hasDraft: !!input.trim() })
+  const [handoff, stage] = useState<{ scope: string; material?: AdvisorMaterial; query?: string; question?: string; crop?: TacticsCrop }>()
+  const pendingQuestion = useRef<{ text: string; until: number } | undefined>(undefined)
+  const ordinary = useRef('')
+  const inspect = usePerception({
+    scope, signal: s.perception, onDraft: draft, hasDraft: !!input.trim(),
+    onAdvisor: material => {
+      const pending = pendingQuestion.current
+      pendingQuestion.current = undefined
+      stage({ scope, material, question: pending && pending.until > Date.now() ? pending.text : undefined })
+      open('advisor')
+    },
+    onTactics: crop => {
+      pendingQuestion.current = undefined
+      stage({ scope, crop })
+      open('tactics')
+    },
+  })
+  const clearTool = () => { stage(undefined); pendingQuestion.current = undefined }
+  const closeTool = () => { clearTool(); close() }
+  useEffect(() => {
+    clearTool()
+    ordinary.current = ''
+    if (modal === 'advisor' || modal === 'tactics') close()
+  }, [scope])
   const [blockedKey, blockKey] = useState(false)
   const [ideas, setIdeas] = useState(false)
   useEffect(() => { setInput(''); external.current = false; blockKey(false); setIdeas(false) }, [scope])
@@ -250,6 +277,10 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
   }, [ideas])
   const ask = () => {
     if (input.trim() && !s.thinking) {
+      if(ordinary.current!==input && wantsSearch(input)) {
+        stage({scope,query:input.trim()});open('advisor');return
+      }
+      ordinary.current=''
       if (s.chat && !external.current) send({ op: 'typed', scope, text: input.trim() })
       else send('say', input.trim())
       external.current = false
@@ -288,6 +319,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
             maxLength={320}
             aria-label="和篝火说话"
             onChange={(e) => {
+              ordinary.current=''
               const blocked = /sk-[a-z0-9_-]{8,}/i.test(e.target.value)
               if (blocked || !e.target.value) external.current = false
               blockKey(blocked)
@@ -312,6 +344,11 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
                 {ideas && (
                   <div className="ideas" role="group" aria-label="常用提问">
                     <button onClick={() => { send('hint'); setIdeas(false) }}><Sparkles />帮我看看</button>
+                    <button onClick={() => {
+                      setIdeas(false)
+                      stage({ scope, query: '国服 地狱阔步 火闪打 攻略' })
+                      open('advisor')
+                    }}><Brain />查火闪打攻略</button>
                     {[watching ? '我现在在哪？' : '看看我漏了什么任务', '总被秒，怎么排查？', '换戒指要看什么？'].map((q) => (
                       <button key={q} onClick={() => { send('say', q); setIdeas(false) }}>{q}</button>
                     ))}
@@ -351,6 +388,20 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
         </>}
       </div>
       {inspect.panel}
+      {(!handoff || handoff.scope === scope) && <Suspense>
+        {modal === 'tactics' && <TacticsPanel scope={scope} close={closeTool} material={handoff?.crop}
+          onDraft={draft} draftBusy={!!input.trim()} />}
+        {modal === 'advisor' && <AdvisorPanel scope={scope} close={closeTool} material={handoff?.material}
+          initialQuery={handoff?.query} initialQuestion={handoff?.question} select={q => {
+            pendingQuestion.current = { text: q, until: Date.now() + 120_000 }
+            inspect.open()
+          }} settings={() => open('model')} onDraft={draft} draftBusy={!!input.trim()}
+          ordinary={handoff?.query === input.trim() ? () => {
+            ordinary.current = input
+            tell('已回到普通提问，发送时不会联网检索。')
+            field.current?.focus()
+          } : undefined} />}
+      </Suspense>}
     </main>
   )
 }
@@ -507,7 +558,7 @@ function App() {
           <IconButton label="设置与工具" aria-haspopup="dialog" onClick={() => show('settings')}><Settings2 /></IconButton>
         </div>
       </header>
-      <Conversation key={s.session} s={s} send={request} open={show} />
+      <Conversation key={s.session} s={s} send={request} open={show} modal={modal} close={close} />
       {modal === 'history' && <ChatHistory key={s.chat?.revision} s={s} close={close} change={op => { request(op); close() }} />}
       {modal === 'settings' && <Preferences s={s} send={request} open={show} close={close} />}
       {(modal === 'explorer' || modal === 'promise') &&
@@ -524,7 +575,6 @@ function App() {
       {modal === 'model' && <ModelSettings s={s} close={close} sync={set} />}
       {modal === 'price' && <PriceDialog close={close} />}
       {modal === 'pins' && <PinsPanel scope={sceneScope(s)} close={close} />}
-      {modal === 'tactics' && <Suspense><TacticsPanel scope={sceneScope(s)} close={close} onDraft={() => {}} draftBusy={false} /></Suspense>}
       {(modal === 'stop' || modal === 'reset' || modal === 'update') && (
         <Dialog title={modal === 'update' ? `更新到 ${selectedVersion}？` : modal === 'stop' ? '退出篝火和后台？' : '开始新一局？'} close={close}>
           <p>

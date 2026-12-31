@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use campfire_protocol::{Action, Snapshot, invoke};
 use std::{env, process::Command, time::Duration};
+mod advisor;
 #[cfg(windows)]
 mod install;
 mod perception;
@@ -149,6 +150,7 @@ fn main() {
             tactics::tactics_request,
             deepseek,
             perception::perception_request,
+            advisor::advisor_request,
             pins::pins_request,
             pins::pins_upload,
             pins::pins_preview,

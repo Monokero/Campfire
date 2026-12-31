@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(windows)]
+pub mod advisor;
 mod deepseek;
 mod engine;
 mod journal;
@@ -38,6 +40,8 @@ enum Incoming {
     Perception(campfire_protocol::perception::PerceptionRequest),
     #[cfg(windows)]
     Tactics(campfire_protocol::tactics::TacticsRequest),
+    #[cfg(windows)]
+    Advisor(campfire_protocol::advisor::Request),
 }
 
 fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
@@ -68,7 +72,30 @@ fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
     if let Ok(req) = serde_json::from_str::<campfire_protocol::tactics::TacticsRequest>(&buf) {
         return (req.token == token).then_some(Incoming::Tactics(req));
     }
+    #[cfg(windows)]
+    if let Ok(req) = serde_json::from_str::<campfire_protocol::advisor::Request>(&buf) {
+        return (req.token == token).then_some(Incoming::Advisor(req));
+    }
     None
+}
+
+#[cfg(windows)]
+fn sync_tools(engine: &mut Engine<poe2::Poe2>, advisor: &mut advisor::Controller, now: u64) {
+    let was_enabled = engine.cloud.enabled;
+    let scope = engine.scene_scope();
+    let owner = engine.journal.tool_profile();
+    advisor.sync(
+        &scope,
+        owner.map(|v| v.0),
+        &mut engine.cloud,
+        &mut engine.ledger,
+    );
+    engine.cloud_guard(was_enabled);
+    // Invalidate the active binding before attempting disk cleanup. An
+    // inaccessible old file cannot be attached to a new or reused slot.
+    engine.journal.sweep_retired(now, |id| {
+        advisor.remove_profile(id, &mut engine.ledger).is_ok()
+    });
 }
 
 fn serve(inherit: bool) -> io::Result<()> {
@@ -119,6 +146,8 @@ fn serve(inherit: bool) -> io::Result<()> {
     let live = mode == overlay::Mode::Game && std::env::var_os("CAMPFIRE_DATA_DIR").is_none();
     #[cfg(windows)]
     let perception = perception::Controller::new(live);
+    #[cfg(windows)]
+    let mut advisor = advisor::Controller::new(&dir);
     #[cfg(windows)]
     let mut microphone = voice_input::Controller::new(live);
     #[cfg(windows)]
@@ -180,6 +209,7 @@ fn serve(inherit: bool) -> io::Result<()> {
         }
         #[cfg(windows)]
         {
+            sync_tools(&mut engine, &mut advisor, now);
             let scope = engine.scene_scope();
             perception.sync(&scope);
             if let Some(pins) = &pins {
@@ -249,6 +279,28 @@ fn serve(inherit: bool) -> io::Result<()> {
                 client.set_nonblocking(false)?;
                 let request = receive(&client, &endpoint.token);
                 #[cfg(windows)]
+                if let Some(Incoming::Advisor(req)) = request {
+                    use campfire_protocol::advisor::Op;
+                    if matches!(
+                        req.advisor,
+                        Op::Confirm { .. } | Op::Preference { .. } | Op::OpenSource { .. }
+                    ) {
+                        let now = offset + start.elapsed().as_millis() as u64;
+                        if watcher.poll(&mut engine, now, true) {
+                            speaker.stop()
+                        }
+                        sync_tools(&mut engine, &mut advisor, now);
+                    }
+                    let was_enabled = engine.cloud.enabled;
+                    let result =
+                        advisor.handle(req, &mut client, &mut engine.cloud, &mut engine.ledger);
+                    engine.cloud_guard(was_enabled);
+                    let mut line = serde_json::to_vec(&result)?;
+                    line.push(b'\n');
+                    let _ = client.write_all(&line);
+                    continue;
+                }
+                #[cfg(windows)]
                 if let Some(Incoming::Input(req)) = request {
                     let result = microphone.request(&req.scope, req.voice);
                     let mut line = serde_json::to_vec(&result)?;
@@ -258,6 +310,15 @@ fn serve(inherit: bool) -> io::Result<()> {
                 }
                 #[cfg(windows)]
                 if let Some(Incoming::Perception(req)) = request {
+                    if matches!(
+                        req.perception,
+                        campfire_protocol::perception::Control::Clear
+                            | campfire_protocol::perception::Control::Shortcut { enabled: false }
+                            | campfire_protocol::perception::Control::Quick { enabled: false }
+                    ) && req.scope == engine.scene_scope()
+                    {
+                        advisor.clear(&mut engine.ledger)
+                    }
                     let result = perception.request(&req.scope, req.perception);
                     let mut line = serde_json::to_vec(&result)?;
                     line.push(b'\n');
@@ -312,7 +373,25 @@ fn serve(inherit: bool) -> io::Result<()> {
                         action = Action::Voice(false);
                     }
                     let stop = matches!(action, Action::Stop);
+                    #[cfg(windows)]
+                    if matches!(
+                        action,
+                        Action::ClearContext
+                            | Action::Model(_)
+                            | Action::ModelAuto(_)
+                            | Action::Deepseek(_)
+                            | Action::Stop
+                    ) {
+                        advisor.clear(&mut engine.ledger);
+                    }
+                    #[cfg(windows)]
+                    let resync = !matches!(action, Action::State);
                     let mut snapshot = engine.update_ms(action, now);
+                    #[cfg(windows)]
+                    if resync {
+                        sync_tools(&mut engine, &mut advisor, now);
+                        snapshot.campaign.cleanup_pending = engine.journal.cleanup_pending();
+                    }
                     #[cfg(windows)]
                     if let Some(chat) = &mut snapshot.chat {
                         chat.feedback = feedback;

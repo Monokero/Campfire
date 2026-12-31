@@ -117,6 +117,50 @@ fn delete_unlink_slot_reuse_and_same_name_never_restore_an_owner() {
 }
 
 #[test]
+fn cleanup_retries_locked_files_and_failed_acknowledgements_without_touching_a_new_binding() {
+    let dir = profile_dir();
+    let path = dir.join("poe2-progress-v3.json");
+    let mut j = game().journal;
+    j.attach_profiles(&dir);
+    bind(&mut j, "甲");
+    let retired = key(&j);
+    bind(&mut j, "");
+    j.sweep_retired(100, |id| {
+        assert_eq!(id, retired);
+        false
+    });
+    assert!(j.cleanup_pending());
+    bind(&mut j, "甲");
+    let active = key(&j);
+    assert_ne!(active, retired);
+    j.sweep_retired(4999, |_| panic!("retry before backoff"));
+    let lock = path.with_extension("json.tmp");
+    fs::create_dir(&lock).unwrap();
+    j.sweep_retired(5100, |id| {
+        assert_eq!(id, retired);
+        true
+    });
+    assert!(j.cleanup_pending());
+    assert_eq!(key(&j), active);
+    fs::remove_dir(lock).unwrap();
+    let mut restarted = game().journal;
+    restarted.attach_profiles(&dir);
+    assert!(restarted.cleanup_pending());
+    restarted.sweep_retired(0, |id| {
+        assert_eq!(id, retired);
+        true
+    });
+    assert!(!restarted.cleanup_pending());
+    let mut final_run = game().journal;
+    final_run.attach_profiles(&dir);
+    final_run.sweep_retired(0, |_| panic!("retirement already acknowledged"));
+    bind(&mut final_run, "甲");
+    assert_eq!(key(&final_run), active);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn a_failed_write_cannot_grant_or_revoke_an_owner() {
     let dir = profile_dir();
     let path = dir.join("poe2-progress-v3.json");

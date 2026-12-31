@@ -141,7 +141,7 @@ pub struct Engine<A> {
     pub cloud: crate::deepseek::Cloud,
     pub pending: Option<std::sync::mpsc::Receiver<ModelAnswer>>,
     preferences: Preferences,
-    ledger: Ledger,
+    pub(crate) ledger: Ledger,
 }
 fn record(list: &mut Vec<Entry>, at: u64, kind: &str, text: &str) {
     if list.len() == MAX_HISTORY {
@@ -939,6 +939,14 @@ impl<A: Adapter> Engine<A> {
     pub fn alert_due(&self, now: u64) -> bool {
         matches!(self.location, Place::Town(_)) && self.decision(now - self.since).2 == Some(0)
     }
+    pub fn cloud_guard(&mut self, was_enabled: bool) {
+        if was_enabled && !self.cloud.enabled {
+            self.threads.clear_providers();
+        }
+        if !self.cloud.enabled && self.preferences.info.startup == Startup::Deepseek {
+            self.preferences.off();
+        }
+    }
     pub fn tick_ms(&mut self, now: u64) {
         self.threads.expire(now - self.since);
         let was_enabled = self.cloud.enabled;
@@ -946,12 +954,7 @@ impl<A: Adapter> Engine<A> {
             self.ledger.record(Provider::Deepseek, &reply);
             record(&mut self.history, now - self.since, "coach", &reply.text);
         }
-        if was_enabled && !self.cloud.enabled {
-            self.threads.clear_providers();
-        }
-        if !self.cloud.enabled && self.preferences.info.startup == Startup::Deepseek {
-            self.preferences.off();
-        }
+        self.cloud_guard(was_enabled);
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok(reply) => {

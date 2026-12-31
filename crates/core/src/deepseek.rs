@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 mod context;
-mod transport;
+pub(crate) mod transport;
 pub(crate) use context::Conversation;
 use transport::Request;
 
@@ -122,6 +122,20 @@ impl Cloud {
     }
     pub fn binding(&self) -> Option<[u8; 32]> {
         self.active
+    }
+    #[cfg(windows)]
+    pub(crate) fn advisor(&self, payload: String, search: bool) -> Result<Request, &'static str> {
+        if !self.enabled || self.active.is_none() {
+            return Err("blocked");
+        }
+        Request::send(self.load(&[])?, Some(payload), search)
+    }
+    #[cfg(windows)]
+    pub(crate) fn advisor_failure(&mut self, status: &'static str) {
+        if matches!(status, "invalid" | "balance" | "missing" | "storage") {
+            self.disable();
+            self.status = status;
+        }
     }
     pub fn restore(&mut self, binding: [u8; 32]) -> bool {
         self.active = Some(binding);

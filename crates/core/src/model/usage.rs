@@ -12,7 +12,7 @@ use std::{
 use time::Date;
 
 #[cfg(windows)]
-fn today() -> Date {
+pub(crate) fn today() -> Date {
     // Calendar arithmetic, not 24-hour subtraction across daylight-saving changes.
     // SAFETY: GetLocalTime has no caller-owned pointers or handles.
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };

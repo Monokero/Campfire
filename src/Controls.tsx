@@ -62,17 +62,24 @@ function ButtonTip({ anchor, id, text, onHide }: {
   useEffect(() => {
     const hide = () => onHide(null)
     const dismiss = (e: KeyboardEvent) => { if (e.key === 'Escape') hide() }
+    const moved = (e: Event) => { if (e.target instanceof Node && !anchor.contains(e.target)) hide() }
+    // A pointer hover can replace a keyboard tip while focus stays on
+    // the previous button. Keep only the most recent hint in the dialog.
+    window.addEventListener('pointerover', moved, true)
+    window.addEventListener('focusin', moved, true)
     window.addEventListener('scroll', hide, true)
     window.addEventListener('resize', hide)
     window.addEventListener('blur', hide)
     window.addEventListener('keydown', dismiss)
     return () => {
+      window.removeEventListener('pointerover', moved, true)
+      window.removeEventListener('focusin', moved, true)
       window.removeEventListener('scroll', hide, true)
       window.removeEventListener('resize', hide)
       window.removeEventListener('blur', hide)
       window.removeEventListener('keydown', dismiss)
     }
-  }, [onHide])
+  }, [anchor, onHide])
   return createPortal(
     <span ref={el} className="button-tip" id={id} role="tooltip">{text}</span>,
     anchor.closest('dialog') || document.body,

@@ -349,6 +349,7 @@ impl Journal {
             self.save = previous;
             return None;
         }
+        self.cleanup_after = 0;
         if let Some(person) = person {
             self.identity.recent.retain(|c| c.name != person.name);
             self.identity.manual_checkpoint = None;
@@ -505,6 +506,7 @@ impl Journal {
                 self.save = previous;
                 return None;
             }
+            self.cleanup_after = 0;
             self.reset();
             self.identity.confirmed = false;
             self.identity.source = "";

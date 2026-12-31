@@ -3,6 +3,8 @@ import { Crop, Pin, RotateCcw } from 'lucide-react'
 import { IconButton } from '../../Controls'
 import { showPin, stageImage } from '../pins/api'
 import { errorText } from './api'
+import { stageAdvisorCrop, type Material as AdvisorMaterial } from '../advisor/api'
+import type { Ticket as TacticsCrop } from '../tactics/crop'
 
 type Point = { x: number; y: number }
 type Bounds = Point & { width: number; height: number }
@@ -10,7 +12,9 @@ const bounds = (a: Point, b: Point): Bounds => ({
   x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y),
 })
 
-export function Picture({ image, scope, until, report, fail }: {
+export function Picture({ image, scope, until, report, fail, advisor, tactics }: {
+  advisor?: (material: AdvisorMaterial) => void
+  tactics?: (ticket: TacticsCrop) => void
   image: ImageData; scope: string; until: number
   report: (text: string) => void; fail: (text: string) => void
 }) {
@@ -56,6 +60,28 @@ export function Picture({ image, scope, until, report, fail }: {
       if (alive.current) setBusy(false)
     }
   }
+  const partial = crop && (crop.width < image.width || crop.height < image.height)
+  async function transfer(destination: 'tactics' | 'advisor') {
+    if (!partial || busy || drag || !alive.current || !canvas.current || Date.now() >= until) return
+    setBusy(true)
+    try {
+      const pixels = canvas.current.getContext('2d')!.getImageData(crop.x, crop.y, crop.width, crop.height)
+      if (destination === 'tactics' && tactics) {
+        // This is a local visual reference. No binary data leaves this webview.
+        const { stageTacticsCrop } = await import('../tactics/crop')
+        if (!alive.current) return
+        const ticket = await stageTacticsCrop(scope, pixels, until)
+        if (alive.current) tactics(ticket)
+      } else if (destination === 'advisor' && advisor) {
+        const material = await stageAdvisorCrop(scope, pixels, until)
+        if (alive.current) advisor(material)
+      }
+    } catch (e) {
+      if (alive.current) fail(errorText(e))
+    } finally {
+      if (alive.current) setBusy(false)
+    }
+  }
   return <div className="perception-picture">
     <div className="perception-frame">
       <div>
@@ -89,6 +115,10 @@ export function Picture({ image, scope, until, report, fail }: {
         <Pin />{crop ? '贴出选区' : '贴出整张'}
       </button>
     </div>
-    <small>拖动可重新框选。仅在本机查看，图片不会发给模型。</small>
+    {partial && <div className="perception-actions">
+      {tactics && <button disabled={busy || !!drag} onClick={() => transfer('tactics')}>战术对照 · 本机</button>}
+      {advisor && <button disabled={busy || !!drag} onClick={() => transfer('advisor')}>用裁图问顾问</button>}
+    </div>}
+    <small>拖动框选局部。贴屏和战术对照只在本机，问顾问需预览后确认发送。</small>
   </div>
 }
