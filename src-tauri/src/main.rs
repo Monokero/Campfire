@@ -7,6 +7,7 @@ mod perception;
 mod pins;
 mod price_window;
 mod prices;
+mod tactics;
 mod voice;
 
 fn connect() -> Result<Snapshot, String> {
@@ -145,6 +146,7 @@ fn main() {
             attach,
             dispatch,
             reference,
+            tactics::tactics_request,
             deepseek,
             perception::perception_request,
             pins::pins_request,

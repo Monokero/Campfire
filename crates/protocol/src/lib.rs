@@ -7,6 +7,7 @@ pub mod model;
 pub mod perception;
 pub mod pins;
 pub mod pricing;
+pub mod tactics;
 pub mod voice_input;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -206,6 +207,8 @@ pub struct Snapshot {
     pub chat: Option<chat::State>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub perception: Option<perception::Signal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tactics_open: Option<u32>,
     // Clients attached to an older, still-running daemon can suggest restarting
     // that daemon without ever sending it a command it does not understand.
     #[serde(default)]

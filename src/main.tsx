@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { version } from '../package.json'
 import {
   ArrowUp, Bell, BellOff, Brain, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Coins, Eraser, Flame,
   Footprints, Gift, History, Hourglass, House, Map, MessageCirclePlus, Moon, NotebookPen, ScrollText, Pause, Pencil, Pin, Play, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
-  Sparkles, StickyNote, Trash2, Volume2, VolumeX, X,
+  Sparkles, StickyNote, Swords, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { attach, chat, clock, sceneScope, dispatch, type Action, type ChatCommand, type Session } from './api'
 import Scenery from './Scenery'
@@ -22,7 +22,8 @@ import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
 import { PinAction, PinsPanel } from './features/pins'
 
-type Modal = 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
+const TacticsPanel = lazy(() => import('./features/tactics').then(m => ({ default: m.TacticsPanel })))
+type Modal = 'tactics' | 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
 type Send = (type: Action | ChatCommand, value?: string) => void
 const locations = { town: '回到城镇', field: '野外探索', unknown: '等你报点' }
 const sources = {
@@ -151,6 +152,7 @@ function Preferences({ s, send, open, close }: PaneProps & { open: Expand; close
       <div className="tool-list">
         <button aria-label="模型设置" onClick={() => open('model')}><Brain />模型设置<small>{s.deepseek?.enabled ? 'DeepSeek' : s.model ? 'Ollama' : '本地引导'}</small><ChevronRight /></button>
         <button aria-label="图文贴屏" onClick={() => open('pins')}><StickyNote />图文贴屏<small>文字与图片</small><ChevronRight /></button>
+        <button aria-label="赛季战术" onClick={() => open('tactics')}><Swords />赛季战术<small>Ctrl+Shift+T</small><ChevronRight /></button>
         <button aria-label="冒险与地图" onClick={() => open('explorer')}><Map />冒险与地图<small>档案、报点与监听</small><ChevronRight /></button>
         <button aria-label="提醒依据与记录" onClick={() => open('inspector')}><ScrollText />提醒依据与记录<small>本局轨迹</small><ChevronRight /></button>
         <hr />
@@ -428,6 +430,9 @@ function App() {
   const [s, set] = useState<Session>()
   const [problem, fail] = useState('')
   const [modal, show] = useState<Modal | null>(null)
+  useEffect(() => {
+    if (s?.tacticsOpen && !document.querySelector('dialog[open]')) show('tactics')
+  }, [s?.tacticsOpen])
   const close = () => show(null)
   const [selectedVersion, selectVersion] = useState('')
   const busy = useRef(false)
@@ -517,6 +522,7 @@ function App() {
       {modal === 'model' && <ModelSettings s={s} close={close} sync={set} />}
       {modal === 'price' && <PriceDialog close={close} />}
       {modal === 'pins' && <PinsPanel scope={sceneScope(s)} close={close} />}
+      {modal === 'tactics' && <Suspense><TacticsPanel scope={sceneScope(s)} close={close} onDraft={() => {}} draftBusy={false} /></Suspense>}
       {(modal === 'stop' || modal === 'reset' || modal === 'update') && (
         <Dialog title={modal === 'update' ? `更新到 ${selectedVersion}？` : modal === 'stop' ? '退出篝火和后台？' : '开始新一局？'} close={close}>
           <p>

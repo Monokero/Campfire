@@ -80,7 +80,7 @@ impl Drop for Tray {
     }
 }
 
-fn open(launched: &mut Option<Child>) -> std::io::Result<()> {
+pub(crate) fn open(launched: &mut Option<Child>) -> std::io::Result<()> {
     if desktop::focus() {
         return Ok(());
     }
