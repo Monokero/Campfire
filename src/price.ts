@@ -10,6 +10,8 @@ export type PriceFilter = {
   min: number | null
   max: number | null
   numeric: boolean
+  /** The exact scalar on the item. min may later be lowered for price search. */
+  roll?: number
 }
 export type PriceItem = {
   kind: 'equipment' | 'currency'
@@ -210,7 +212,8 @@ export function parseItem(text: string): PriceItem {
     if (filters.length >= 100) throw new Error('物品内容过长，请只复制一件物品。')
     const numeric = value !== undefined && validNumber(value)
     const min = numeric ? value : null
-    const f = { id: 'f' + filters.length, group, label, display, selected, min, max: null, numeric }
+    const f = { id: 'f' + filters.length, group, label, display, selected, min, max: null, numeric,
+      roll: numeric ? value : undefined }
     filters.push(f)
     return f
   }

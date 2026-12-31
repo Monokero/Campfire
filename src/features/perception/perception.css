@@ -1,0 +1,115 @@
+.perception-open { position: relative; }
+.perception-open.has-item::after {
+  content: ''; width: 7px; height: 7px; background: var(--green);
+  border-radius: 50%; position: absolute; top: 4px; right: 3px;
+}
+.panel-dialog:has(.perception) {
+  width: min(510px, calc(100vw - 28px));
+  max-height: calc(100dvh - 24px);
+}
+.panel-dialog:has(.perception) .dialog-content {
+  gap: 12px; padding: 16px 20px 18px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.panel-dialog:has(.perception) .dialog-head { gap: 2px; }
+.panel-dialog:has(.perception) h2 { margin-right: auto; }
+.perception, .perception-picture, .perception-comparison, .perception-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.perception { font-size: 13px; overflow-wrap: anywhere; outline: none; }
+.perception small { color: var(--muted); font-size: 12px; line-height: 1.55; }
+.perception kbd {
+  font: 12px/1.4 Consolas, monospace;
+  padding: 0 4px 1px; border-radius: 4px;
+  background: var(--surface); border: 1px solid var(--line);
+  color: var(--text);
+}
+.perception input[hidden] { display: none; }
+.perception-empty {
+  display: grid; gap: 8px; justify-items: center;
+  padding: 24px 8px; background: var(--base);
+  border: 1px dashed var(--line); border-radius: 10px;
+}
+.perception-empty svg { color: var(--warm); margin-bottom: 4px; }
+.perception-empty strong { font-weight: 500; font-size: 14px; }
+.perception-actions, .perception-navigation, .perception-slot > div, .perception-actions small {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.perception-actions > button:not(.icon-button) { flex: 1; }
+.perception-actions small { color: var(--text); }
+.perception-navigation, .perception-slot > div { justify-content: space-between; }
+.perception-navigation:has(+ .perception-slots) { min-height: 28px; }
+.perception-tabs { display: flex; gap: 4px; }
+.perception-tabs button {
+  min-height: 28px; min-width: 28px; border-radius: 6px;
+  padding: 3px 8px; color: var(--muted); font-size: 12px;
+}
+.perception-tabs button[aria-pressed='true'] { color: var(--light); }
+.perception-navigation button.text-button { color: var(--light); font-size: 12px; }
+.perception-slots {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+.perception-slot {
+  background: var(--surface); border-radius: 9px; padding: 8px 10px 10px;
+}
+.perception-slot > div { min-height: 22px; margin-bottom: 3px; }
+.perception-slot > div small { color: var(--light); }
+.perception-slot .icon-button { padding: 0; min-width: 24px; height: 22px; min-height: 22px; }
+.perception-slot .icon-button svg { width: 15px; }
+.perception-slot strong { display: block; font-size: 15px; }
+.perception-rows { display: grid; gap: 4px; padding: 2px; }
+.perception-rows button, .perception-columns {
+  display: grid; grid-template-columns: 16px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  background: var(--base); border: 1px solid transparent;
+  border-radius: 7px; padding: 6px 8px;
+  white-space: normal; text-align: left;
+}
+.perception .perception-columns {
+  background: transparent; text-align: right; min-height: 16px; padding-block: 0;
+}
+.perception-columns > :first-child { grid-column: 1/3; text-align: left; }
+.perception-rows button[aria-pressed='true'] { color: var(--text); background: var(--glow); border-color: var(--warm); }
+.perception-rows button:not(:has(> :nth-child(4))) { grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr); }
+.perception-rows button > span:nth-child(n+3) {
+  font-variant-numeric: tabular-nums; text-align: right;
+}
+.perception-rows button > span:nth-child(3):not(:last-child) { color: var(--muted); }
+.perception-rows button > span:last-child small { display: block; color: var(--light); font-size: 11px; }
+.perception-check {
+  display: grid; place-items: center; width: 15px; height: 15px;
+  color: var(--light); border-radius: 4px; border: 1px solid var(--line);
+}
+.perception-check svg { width: 14px; height: 14px; }
+.perception-import { gap: 8px; }
+.perception-options { padding-top: 8px; border-top: 1px solid var(--line); }
+.perception-options summary { cursor: pointer; color: var(--muted); padding-block: 4px; font-size: 12px; }
+.perception-options summary:hover { color: var(--text); }
+.perception-settings { padding-top: 8px; }
+.perception-settings .row { gap: 8px; min-height: 26px; }
+.perception .perception-timer { font-variant-numeric: tabular-nums; }
+.perception [role=status] { color: var(--green); }
+.perception-frame { display: grid; justify-content: center; padding: 6px; background: var(--base); border-radius: 8px; }
+.perception-frame > div { position: relative; overflow: hidden; }
+.perception-frame canvas {
+  display: block; max-width: 100%; height: auto;
+  max-height: min(34dvh, 320px); width: auto;
+  cursor: crosshair; touch-action: none; user-select: none;
+}
+.perception-frame span {
+  position: absolute; box-shadow: 0 0 0 100vmax #0009;
+  border: 1px solid var(--warm); pointer-events: none;
+}
+@media (max-height: 560px) {
+  .panel-dialog:has(.perception) .dialog-content { padding: 10px 14px 14px; gap: 8px; }
+  .perception, .perception-comparison, .perception-settings { gap: 6px; }
+  .perception-empty { padding: 15px 8px; }
+  .perception-slot { padding: 4px 8px 6px; }
+  .perception-slot > div { margin: 0; }
+  .perception-slot strong { font-size: 14px; line-height: 1.3; }
+  .perception-rows button { padding-block: 3px; }
+  .perception-rows button > span:last-child small { line-height: 1.15; }
+  .perception-navigation button.text-button { height: 26px; min-height: 26px; }
+  .perception-comparison { gap: 4px; }
+}
