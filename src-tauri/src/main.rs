@@ -3,6 +3,7 @@ use campfire_protocol::{Action, Snapshot, invoke};
 use std::{env, process::Command, time::Duration};
 #[cfg(windows)]
 mod install;
+mod pins;
 mod price_window;
 mod prices;
 
@@ -135,6 +136,9 @@ fn main() {
             dispatch,
             reference,
             deepseek,
+            pins::pins_request,
+            pins::pins_upload,
+            pins::pins_preview,
             prices::currency_board,
             price_window::price_next,
             price_window::price_prefs,

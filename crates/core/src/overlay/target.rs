@@ -98,7 +98,7 @@ fn isolated(dir: &Path, log: &Path) -> bool {
             .is_none_or(|default| default != dir)
 }
 
-pub(super) struct Target {
+pub(crate) struct Target {
     pub mode: Mode,
     last: Option<(HWND, u32, bool)>,
 }
@@ -111,10 +111,10 @@ impl Target {
         // SAFETY: HWNDs are borrowed for each query. All RECTs and POINTs
         // live on this thread. On any failure or a minimized game, hide.
         unsafe {
-            let hwnd = GetForegroundWindow();
             if self.mode != Mode::Game {
                 return work_area(std::ptr::null_mut());
             }
+            let hwnd = GetForegroundWindow();
             let mut pid = 0;
             if hwnd.is_null()
                 || IsIconic(hwnd) != 0

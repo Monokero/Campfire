@@ -5,6 +5,8 @@ mod journal;
 mod model;
 #[cfg(windows)]
 mod overlay;
+#[cfg(windows)]
+pub mod pins;
 mod poe2;
 #[cfg(windows)]
 mod price_key;
@@ -87,9 +89,19 @@ fn serve(inherit: bool) -> io::Result<()> {
         price_key::start();
     }
     #[cfg(windows)]
+    let pins = pins::Pins::start(mode, &dir);
+    #[cfg(windows)]
+    if let Some(pins) = &pins {
+        pins.sync(&engine.pin_scope());
+    }
+    #[cfg(windows)]
     let mut tray = match mode {
         overlay::Mode::Hidden => None,
-        _ => tray::Tray::start(engine.muted(), mode == overlay::Mode::Preview),
+        _ => tray::Tray::start(
+            engine.muted(),
+            mode == overlay::Mode::Preview,
+            pins.as_ref().map(pins::Pins::tray),
+        ),
     };
     #[cfg(windows)]
     let mut panel = overlay::Overlay::start(mode);
@@ -114,6 +126,10 @@ fn serve(inherit: bool) -> io::Result<()> {
         let due = engine.alert_due(now);
         if watcher.poll(&mut engine, now, due) {
             speaker.stop();
+        }
+        #[cfg(windows)]
+        if let Some(pins) = &pins {
+            pins.sync(&engine.pin_scope());
         }
         #[cfg(windows)]
         if let Some(panel) = panel.as_ref() {
@@ -154,6 +170,10 @@ fn serve(inherit: bool) -> io::Result<()> {
                         speaker.stop();
                     }
                     let mut snapshot = engine.update_ms(action, now);
+                    #[cfg(windows)]
+                    if let Some(pins) = &pins {
+                        pins.sync(&engine.pin_scope());
+                    }
                     #[cfg(windows)]
                     snapshot.update.clone_from(&updates.status);
                     #[cfg(windows)]
@@ -202,6 +222,8 @@ fn serve(inherit: bool) -> io::Result<()> {
     }
     engine.journal.finish_login();
     speaker.stop();
+    #[cfg(windows)]
+    drop(pins);
     #[cfg(windows)]
     drop(panel);
     #[cfg(windows)]
