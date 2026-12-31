@@ -52,6 +52,7 @@ async function run() {
   await fits(settings)
   await click('模型用量')
   await fits(usage)
+  await usage.getByText(/自由问答与顾问分析.*图文顾问 → 查攻略/).waitFor()
   const rows = usage.locator('tbody tr')
   const cells = i => rows.nth(i).locator('td').allTextContents()
   assert.equal(await rows.count(), 8)

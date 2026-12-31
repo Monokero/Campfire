@@ -89,9 +89,9 @@ export function UsageDialog({ usage, close }: { usage: Usage; close: () => void 
         </table>
         <div className="usage-notes" role="status">
           {usage.saveError && <p className="warning">本机用量记录读写失败，统计可能不完整。请检查数据目录权限。</p>}
-          {!usage.saveError && !total.success && !total.failed && <p>还没有记录。使用模型自由问答后，这里会显示用量。</p>}
+          {!usage.saveError && !total.success && !total.failed && <p>还没有记录。自由问答或顾问分析后，这里会显示用量。</p>}
           {!!total.incomplete && <p>累计失败中有 {format(total.incomplete)} 次回答不完整。</p>}
-          <p>仅统计本机篝火的自由问答，按结束日期记录。取消、丢弃、测试和本地规则不计入。</p>
+          <p>含本机自由问答与顾问分析。顾问发出请求后中断计未完成。检索次数见「图文顾问 → 查攻略」。</p>
           <p>失败与用量缺失可能重叠。仅汇总已知 Token，未统计仍可能收费，以平台账单为准。</p>
         </div>
       </section>
