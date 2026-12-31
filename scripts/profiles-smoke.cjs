@@ -257,6 +257,11 @@ async function ui(q) {
   const role = (type, name) => page.getByRole(type, { name, exact: true })
   const button = (name) => role('button', name)
   const dialog = role('dialog', '角色档案')
+  const explorer = role('dialog', '冒险与地图')
+  const openExplorer = async () => {
+    await button('冒险与地图').click()
+    await explorer.waitFor()
+  }
   const picker = role('combobox', '本机档案')
   const auto = role('switch', '自动切换档案')
   const input = role('textbox', '角色名')
@@ -285,6 +290,34 @@ async function ui(q) {
     await delay(180)
     return s
   }
+  const checkFullName = async (name, sample) => {
+    for (const [width, height] of [[440, 460], [680, 620], [890, 630]]) {
+      await page.setViewportSize({ width, height })
+      const actor = dialog.locator('.profile-actor strong')
+      await actor.waitFor()
+      assert.equal(await actor.textContent(), name)
+      assert(await actor.evaluate(n => n.parentElement.scrollWidth <= n.parentElement.clientWidth + 1))
+      await shot('profile-' + sample + '-actor-' + width)
+      await close()
+      const entry = explorer.getByRole('button', { name: '角色档案', exact: true })
+      await entry.focus()
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await entry.locator('span').textContent(), name)
+      assert(await entry.evaluate(n => {
+        const span = n.querySelector('span')
+        const bounds = n.getBoundingClientRect()
+        const panel = n.closest('dialog').getBoundingClientRect()
+        return document.activeElement === n && n.matches(':focus-visible') &&
+          getComputedStyle(n).outlineStyle !== 'none' && bounds.left >= panel.left &&
+          bounds.right <= panel.right && bounds.top >= panel.top && bounds.bottom <= panel.bottom &&
+          span.scrollWidth <= span.clientWidth + 1 && span.scrollHeight <= span.clientHeight + 1
+      }), 'keyboard focus and full name at ' + width)
+      await shot('profile-' + sample + '-map-' + width)
+      await page.keyboard.press('Enter')
+      await picker.waitFor()
+    }
+  }
   await open()
   assert(!((await dialog.innerText()).includes(friend)), 'Known teammate still offered')
   await shot('profile-candidate')
@@ -293,8 +326,10 @@ async function ui(q) {
   same([current(s).name, s.marks], [a, old.slots[0]])
   await close()
   q.area('G2_4_1', '克斯', 21)
-  const firstTask = page.locator('.zone-task [role=checkbox]').first()
+  await openExplorer()
+  const firstTask = explorer.locator('.zone-task [role=checkbox]').first()
   await firstTask.waitFor()
+  assert.match(await firstTask.innerText(), /狂蟒女王卡芭菈/)
   await firstTask.click()
   await q.poll('UI scoped mark', (s) => !!s.marks.queen)
   await shot('profile-bound')
@@ -314,6 +349,7 @@ async function ui(q) {
   same([current(s).name, s.marks], [long, old.slots[1]])
   await open()
   await shot('profile-long')
+  await checkFullName(long, 'zh')
   await button('解除关联').click()
   await button('取消').click()
   same(current(q.state()).name, long)
@@ -322,6 +358,16 @@ async function ui(q) {
   same((await check(2, 'manual')).marks, old.slots[1])
   await open()
   await picker.selectOption('new')
+  same((await check(4, 'manual')).marks, {})
+  await open()
+  const latin = 'WideNameWW'.repeat(4)
+  await input.fill(latin)
+  await button('关联').click()
+  assert.equal(current(await check(4, 'matched')).name, latin)
+  await open()
+  await checkFullName(latin, 'en')
+  await button('解除关联').click()
+  await button('确认解除').click()
   same((await check(4, 'manual')).marks, {})
   await open()
   await picker.selectOption('1')
@@ -361,7 +407,8 @@ async function ui(q) {
   await close()
   await button('关闭地图清单').click()
   await q.follow(b)
-  await page.locator('.profile-entry').getByText(b, { exact: true }).waitFor()
+  await openExplorer()
+  await explorer.locator('.profile-entry').getByText(b, { exact: true }).waitFor()
   await shot('profile-switched')
   assert.deepEqual(q.errors, [])
   console.log('PASS candidate, manual bind/new, conflict, long label, modal, lock, restore, automatic switching; screenshots ' + destination)
