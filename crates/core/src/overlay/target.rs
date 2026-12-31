@@ -98,7 +98,7 @@ fn isolated(dir: &Path, log: &Path) -> bool {
             .is_none_or(|default| default != dir)
 }
 
-pub(super) struct Target {
+pub(crate) struct Target {
     pub mode: Mode,
     last: Option<(HWND, u32, bool)>,
 }

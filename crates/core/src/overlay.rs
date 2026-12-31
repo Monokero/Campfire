@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 pub(crate) use target::Mode;
+pub(crate) use target::Target as VoiceTarget;
 use target::Target;
 use windows_sys::{
     Win32::{

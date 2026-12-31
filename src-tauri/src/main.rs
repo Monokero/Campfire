@@ -5,6 +5,7 @@ use std::{env, process::Command, time::Duration};
 mod install;
 mod price_window;
 mod prices;
+mod voice;
 
 fn connect() -> Result<Snapshot, String> {
     if let Ok(snapshot) = invoke(Action::State) {
@@ -131,6 +132,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            voice::voice_control,
             attach,
             dispatch,
             reference,

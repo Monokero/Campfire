@@ -13,6 +13,7 @@ import { Atlas, MapSummary, MapReason } from './Atlas'
 import { Dialog, IconButton } from './Controls'
 import { OverlayPanel } from './OverlayPanel'
 import { ModelSettings } from './ModelSettings'
+import { VoiceInput } from './features/voice'
 import './theme.css'
 import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
@@ -302,7 +303,9 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
                   </div>
                 )}
               </div>
-              <IconButton label="模型设置" tip={s.deepseek?.enabled ? '模型设置 · DeepSeek' : s.model ? '模型设置 · Ollama' : '模型设置 · 本地引导'} onClick={() => open('model')}>
+                <VoiceInput scope={[s.session,s.campaign.profile,s.campaign.revision].join(':')} muted={s.muted}
+                  draftBusy={Boolean(input.trim())} onDraft={text => setInput(old => old.trim() ? old : text)} />
+                <IconButton label="模型设置" tip={s.deepseek?.enabled ? '模型设置 · DeepSeek' : s.model ? '模型设置 · Ollama' : '模型设置 · 本地引导'} onClick={() => open('model')}>
                 <Settings2 />
               </IconButton>
               <IconButton className="primary" disabled={!input.trim() || s.thinking} onClick={ask} label="发送"><ArrowUp /></IconButton>

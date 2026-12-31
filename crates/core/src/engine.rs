@@ -288,6 +288,16 @@ impl<A: Adapter> Engine<A> {
         self.muted
     }
 
+    #[cfg(windows)]
+    pub fn voice_scope(&self) -> String {
+        format!(
+            "{}:{}:{}",
+            self.session,
+            self.journal.voice_profile(),
+            self.journal.revision()
+        )
+    }
+
     pub fn new(game: A) -> Self {
         let mut eng = Self {
             journal: crate::journal::Journal::new(game.atlas()),

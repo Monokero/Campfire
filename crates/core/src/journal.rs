@@ -425,6 +425,11 @@ impl Journal {
             next: self.candidate(t).unwrap_or_default().to_owned(),
         }
     }
+
+    #[cfg(windows)]
+    pub fn voice_profile(&self) -> u16 {
+        self.save.profile
+    }
     fn line(&self, key: &str, step: u8) -> Option<CoachLine> {
         let (area, r) = self.item(key)?;
         let msg = match step {
