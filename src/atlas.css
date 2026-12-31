@@ -541,3 +541,30 @@ dialog.atlas {
     min-width: 24px;
   }
 }
+.browse-atlas { display: none; }
+@media (max-width: 770px) {
+  .atlas-body { grid-template-columns: 218px minmax(0, 1fr); }
+  .atlas-search, .chapter-tabs, .atlas-filters { margin: 0 10px; }
+  .zone-detail { padding: 14px 16px; }
+  .atlas-head, .atlas-bottom { padding: 0 14px; }
+  .atlas .checks button { padding: 5px; }
+}
+@media (max-width: 670px) {
+  .atlas .browse-atlas { display: inline-flex; color: var(--light); min-height: 32px; font-size: 13px; padding: 0 8px; }
+  .browse-atlas svg:last-child { width: 13px; }
+  .atlas-brand { display: none; }
+  .atlas-tools { min-width: 0; flex: 1; justify-content: flex-end; margin-left: 8px; gap: 5px; }
+  .atlas-body { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+  .atlas-shell[data-browse="false"] nav, .atlas-shell[data-browse="true"] .zone-detail { display: none; }
+  .atlas-shell nav { padding-top: 12px; border-right: none; }
+  .atlas .atlas-bottom { flex-wrap: wrap; min-height: 0; gap: 2px 10px; padding: 5px 12px; }
+  .atlas-shell { grid-template-rows: 54px minmax(0, 1fr) auto; }
+  .atlas .chapter-progress, .atlas .chapter-progress .reward-progress { gap: 9px; }
+  .atlas .zone-detail h1 { font-size: 21px; margin: 3px 0 10px; }
+  .atlas .entry-detail { padding-block: 12px; }
+  .entry-detail h3 { min-width: 0; margin-right: 6px; }
+  .entry-detail > .row small { flex-shrink: 0; }
+  .atlas .prereq button { white-space: normal; }
+  .atlas-tip { padding: 12px; gap: 8px; }
+  .atlas .zone-detail:focus { outline: 0; }
+}

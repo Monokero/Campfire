@@ -139,3 +139,136 @@ fn rolling_budget() {
         assert_eq!(alerts(&e.update(State, t + 8)), num);
     }
 }
+
+mod chat_tests {
+    use super::*;
+    use campfire_protocol::chat::{Command, Operation};
+
+    fn issue(e: &mut Engine<Poe2>, op: Operation, now: u64) -> Snapshot {
+        let revision = e.chat_state(None).revision;
+        e.update(
+            Chat(Command {
+                revision,
+                operation: op,
+            }),
+            now,
+        )
+    }
+
+    #[test]
+    fn switch_preserves_local_guidance_but_not_another_chats_target() {
+        let mut e = game();
+        let first = e.update(Clue("hunting-ritual".into()), 1);
+        let a = first.chat.unwrap();
+        assert_eq!(first.campaign.focus, "hunting-ritual");
+        let b = issue(&mut e, Operation::New, 2);
+        assert!(b.chat.unwrap().empty);
+        assert!(b.campaign.focus.is_empty());
+        assert_eq!(b.level, 0);
+        e.update(Say("换戒指要看什么？".into()), 3);
+        let restored = issue(&mut e, Operation::Open { id: a.active }, 4);
+        assert_eq!(restored.campaign.focus, "hunting-ritual");
+        assert_eq!(restored.level, first.level);
+        let old = e.update(
+            Chat(Command {
+                revision: a.revision,
+                operation: Operation::Say {
+                    text: "旧窗口不应转发".into(),
+                },
+            }),
+            5,
+        );
+        assert_eq!(old.history.len(), first.history.len());
+        let hint = issue(&mut e, Operation::More, 6);
+        assert_eq!(hint.level, 2);
+        assert!(
+            hint.history
+                .iter()
+                .all(|entry| !entry.text.contains("换戒指"))
+        );
+        assert!(hint.campaign.marks.is_empty());
+    }
+
+    #[test]
+    fn detached_context_expires_and_cannot_be_recreated_from_display_entries() {
+        let mut e = game();
+        e.update(Clue("hunting-ritual".into()), 1);
+        let a = e.chat_state(None).active;
+        e.cloud.dialogue.start("虚构预授权对话", None, 1000);
+        e.cloud.dialogue.complete("虚构预授权回复", 1001);
+        issue(&mut e, Operation::New, 2);
+        assert_eq!(e.cloud.dialogue.len(), 0);
+        e.tick(602);
+        let old = issue(&mut e, Operation::Open { id: a }, 603);
+        assert!(!old.chat.unwrap().empty);
+        assert_eq!(e.cloud.dialogue.len(), 0);
+        assert!(e.cloud.dialogue.label().is_empty());
+        assert!(e.ollama_history.is_empty());
+    }
+
+    #[test]
+    fn losing_the_source_clears_model_context_even_for_an_unbound_slot() {
+        let mut e = game();
+        e.source("watching", 0);
+        e.update(Clue("hunting-ritual".into()), 1);
+        let id = e.chat_state(None).active;
+        e.cloud.dialogue.start("模拟旧话题", None, 1000);
+        e.cloud.dialogue.complete("模拟答复", 1001);
+        e.ollama_history = e.history.clone();
+        issue(&mut e, Operation::New, 2);
+        e.update(Say("换戒指要看什么？".into()), 3);
+        e.cloud.dialogue.start("模拟新话题", None, 3000);
+        e.cloud.dialogue.complete("模拟答复", 3001);
+        e.ollama_history = e.history.clone();
+        e.source("paused", 4000);
+        assert!(e.ollama_history.is_empty());
+        assert_eq!(e.cloud.dialogue.len(), 0);
+        let restored = issue(&mut e, Operation::Open { id }, 5);
+        assert_eq!(restored.chat.unwrap().active, id);
+        assert!(e.ollama_history.is_empty());
+        assert_eq!(e.cloud.dialogue.len(), 0);
+    }
+
+    #[test]
+    fn archived_results_are_bounded_and_cleared_with_the_player() {
+        let mut e = game();
+        for i in 1..=15 {
+            issue(
+                &mut e,
+                Operation::Say {
+                    text: format!("话题-{i:02}"),
+                },
+                i,
+            );
+            if i < 15 {
+                issue(&mut e, Operation::New, i);
+            }
+        }
+        assert_eq!(e.chat_state(Some(String::new())).results.unwrap().len(), 12);
+        assert!(
+            e.chat_state(Some("话题-01".into()))
+                .results
+                .unwrap()
+                .is_empty()
+        );
+        let results = issue(
+            &mut e,
+            Operation::Find {
+                text: "话题-04".into(),
+            },
+            15,
+        );
+        let list = results.chat.unwrap().results.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].title, "话题-04");
+        assert!(e.update(State, 16).chat.unwrap().results.is_none());
+        e.update(Profile("2".into()), 17);
+        assert!(
+            e.chat_state(Some(String::new()))
+                .results
+                .unwrap()
+                .is_empty()
+        );
+        assert!(e.chat_state(None).empty);
+    }
+}

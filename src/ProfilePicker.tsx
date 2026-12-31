@@ -14,7 +14,7 @@ const evidence: Record<string, string> = {
   down: '成对阵亡记录',
 }
 
-export function ProfilePicker({ s, send }: Props) {
+export function ProfilePicker({ s, send, compact }: Props & { compact?: boolean }) {
   const [open, setOpen] = useState(false)
   const c = s.campaign
   const who = c.profiles?.find((p) => p.id === c.profile)
@@ -23,13 +23,17 @@ export function ProfilePicker({ s, send }: Props) {
   const status = modes[c.identity]
   return (
     <>
-      <button className="profile-entry" aria-label="角色档案" title={name + ' · ' + status + ' · 管理角色档案'}
+      {compact ? (
+        <IconButton label="角色档案" tip={'角色档案 · ' + name + ' · ' + status} onClick={() => setOpen(true)}>
+          <UserRound />{c.locked && <i />}
+        </IconButton>
+      ) : <button className="profile-entry" aria-label="角色档案" title={name + ' · ' + status + ' · 管理角色档案'}
         onClick={() => setOpen(true)}>
         <UserRound />
         <span>{name}</span>
         <small data-mode={c.identity}>{status}</small>
         <ChevronRight />
-      </button>
+      </button>}
       {open && createPortal(
         <Dialog title="角色档案" icon={<UserRound />} close={() => setOpen(false)}>
           <ProfileForm key={c.revision} s={s} send={send} />

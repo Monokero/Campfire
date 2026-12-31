@@ -190,6 +190,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
   const [filter, mode] = useState('全部')
   const [text, search] = useState('')
   const [selected, select] = useState(initial)
+  const [browsing, browse] = useState(false)
   const c = s.campaign
   const outdated = !s.overlay?.priorities
   const query = searchTerm(text)
@@ -228,7 +229,14 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
         frame = list.current.getBoundingClientRect()
       if (box.y < frame.y || box.bottom > frame.bottom) list.current.scrollTop += box.y - frame.y - 8
     }
-  }, [area, act, filter, query])
+  }, [area, act, filter, query, browsing])
+  function choose(a: Area) {
+    select(a)
+    browse(false)
+    if (matchMedia('(max-width: 670px)').matches) {
+      requestAnimationFrame(() => detail.current?.focus())
+    }
+  }
   function go(a: Area) {
     mode('全部')
     chapter(a.act)
@@ -249,8 +257,11 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
         if (e.target === ref.current) close()
       }}
     >
-      <div className="atlas-shell">
+      <div className="atlas-shell" data-browse={browsing}>
         <div className="atlas-head row">
+          <button className="browse-atlas" onClick={() => browse(!browsing)}>
+            <MapPinned />{browsing ? '地图详情' : '选择地图'}<ChevronRight />
+          </button>
           <div className="atlas-brand">
             <MapPinned />
             <h2>地图清单</h2>
@@ -300,7 +311,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
               {visible.map((a) => {
                 const finished = !!a.rewards.length && done(s, a.rewards) === a.rewards.length
                 return (
-                  <button key={a.name} aria-current={a === area} onClick={() => select(a)}>
+                  <button key={a.name} aria-current={a === area} onClick={() => choose(a)}>
                     {finished ? <Check /> : c.visited.includes(a.name) ? <Compass /> : <Circle />}
                     <span>{a.name}</span>
                     <small>
@@ -318,7 +329,7 @@ export function Atlas({ s, send, close }: Props & { close: () => void }) {
               {!visible.length && <p>没有符合条件的地图</p>}
             </div>
           </nav>
-          <section className="zone-detail" ref={detail}>
+          <section className="zone-detail" ref={detail} tabIndex={-1}>
             {area ? (
               <>
                 <div className="row subtitle">
