@@ -34,7 +34,11 @@ impl<A: Adapter> Engine<A> {
         }
         let intent = match &mut cmd.operation {
             Operation::Typed { text, .. } => {
-                let Some(intent) = voice_input::command(text.trim().trim_end_matches(['?', '？']))
+                let plain = text.trim();
+                let Some(intent) = voice_input::command(plain.trim_end_matches(['?', '？']))
+                    .filter(|cmd| {
+                        !plain.ends_with(['?', '？']) || matches!(cmd, LocalAction::MapTodo {})
+                    })
                 else {
                     cmd.operation = Operation::Say {
                         text: std::mem::take(text),
@@ -70,9 +74,15 @@ impl<A: Adapter> Engine<A> {
         };
         match intent {
             LocalAction::MapTodo {} => brief(self.map_todo(now)),
+            LocalAction::ReadItem {} => brief(
+                "还没有已交付的装备。请在「截图与装备」开启快捷交付，Ctrl+C 复制后按 Alt+Q。"
+                    .into(),
+            ),
             LocalAction::Pin { side, count } => {
                 if count.is_some() {
-                    return Err("请先明确勾选要留下的属性。");
+                    return brief(
+                        "请先查看当前装备，或在「截图与装备」中勾选要留下的三条属性。".into(),
+                    );
                 }
                 // The reply is data only. Never parse a message, model output or
                 // a private return-to-town note as another command.

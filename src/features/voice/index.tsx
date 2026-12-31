@@ -7,10 +7,11 @@ import './voice.css'
 type Wake = 'campfire' | 'pine'
 type LocalAction =
   | { type: 'map_todo' }
+  | { type: 'read_item' }
   | { type: 'pin'; side?: 'left' | 'right'; count?: 1 | 2 | 3 }
   | { type: 'hide_pins'; target: 'last' | 'all' }
   | { type: 'memo'; text: string }
-type Intent = LocalAction | { type: 'read_item' } | { type: 'look' }
+type Intent = LocalAction | { type: 'look' }
 type Props = {
   scope: string
   onDraft: (text: string) => void
@@ -33,6 +34,7 @@ type Status = {
 type Control =
   | { type: 'status' | 'review' | 'stop' | 'install' }
   | { type: 'start'; wake: Wake; commands: boolean }
+  | { type: 'revise'; id: number; text: string }
   | { type: 'discard'; id: number }
 const labels: Record<Phase, string> = {
   off:'未开启', installing:'安装中', loading:'模型加载中', paused:'已暂停', waiting:'待唤醒',
@@ -88,11 +90,10 @@ function suggestion(s: Status, text: string): { title: string; action: Intent } 
   if (s.draft !== text) return
   if (s.intent) {
     if (s.intent.type === 'map_todo') return { title: '查看本图待办', action: s.intent }
+    if (s.intent.type === 'read_item') return { title: '查看已交付装备', action: s.intent }
+    if (s.intent.type === 'pin' && s.intent.count === 3) return { title: '贴出已选三条', action: s.intent }
     const title = s.intent.type === 'pin' ? '确认贴屏' : s.intent.type === 'memo' ? '贴为临时便签' : '确认收起'
     return { title, action: s.intent }
-  }
-  if (/^(?:帮我)?(?:看|看看)(?:一下)?刚复制的装备$/.test(text)) {
-    return { title: '检查主动复制的装备', action: { type: 'read_item' } }
   }
   if (text === '帮我看看' || text === '看一下屏幕') return { title: '选择查看区域', action: { type: 'look' } }
 }
@@ -103,16 +104,32 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
   const [commands, changeCommands] = useState(false)
   const [text, changeText] = useState('')
   const previous = useRef(0)
+  const wasEnabled = useRef(false)
+  const edited = useRef(false)
   useEffect(() => {
     if (!s) return
     if (s.enabled) { changeWake(s.wake); changeCommands(s.commands) }
+    else if (wasEnabled.current) changeCommands(false)
+    wasEnabled.current = s.enabled
     if (previous.current !== s.id) {
+      edited.current = false
       changeText(s.draft ?? '')
       previous.current = s.id
     }
   }, [s])
   const plan = s && onIntent && suggestion(s, text)
   const invalid = !text.trim() || /sk-[a-z0-9_-]{8,}/i.test(text)
+  // Re-match only the current ephemeral draft, never confirming an action
+  // or touching the chat field. Prevent stale matches during an edit.
+  useEffect(() => {
+    if (!edited.current || !s?.id || !onIntent || invalid || s.draft === text || s.phase !== 'ready' || busy) return
+    const id = s.id
+    const timer = window.setTimeout(() => {
+      edited.current = false
+      void send({type:'revise', id, text})
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [text, s?.id, s?.draft, s?.phase, invalid, busy, !!onIntent])
   const fixed = busy || s?.enabled || s?.phase === 'installing'
   const label = wake === 'pine' ? '你好小松' : '篝火'
   async function finish(kind: 'discard' | 'chat' | 'action') {
@@ -132,12 +149,17 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
       {error && <p className="warning" role="alert">{error}</p>}
       {s?.id && s.draft ? <>
         <label className="voice-review">刚才听到
-          <textarea value={text} rows={3} maxLength={300} onChange={e => changeText(e.target.value)} />
+          <textarea value={text} rows={3} maxLength={300} onChange={e => {
+            edited.current = true
+            changeText(e.target.value)
+          }} />
         </label>
-        <p>草稿在本机保留两分钟。填入后再按发送才会提问。</p>
+        <p>本机暂存两分钟。改字后可确认操作，填入提问后需手动发送。</p>
+        {plan?.action.type === 'memo' && <p>先核对便签正文和同音字，确认后才贴。</p>}
+        {!plan && onIntent && <p>可改为「看看装备」「贴到右边」或「收起刚才那张」。</p>}
         {draftBusy && <p className="warning">输入框已有内容，请先处理原草稿。</p>}
         {invalid && !!text.trim() && <p className="warning">请移除疑似密钥后再试。</p>}
-        <div className="buttons">
+        <div className="buttons voice-controls">
           <button disabled={busy} onClick={() => void finish('discard')}><Trash2/>丢弃</button>
           {plan && <button disabled={busy || invalid} onClick={() => void finish('action')}><Pin/>{plan.title}</button>}
           <button className="primary" disabled={busy || invalid || draftBusy} onClick={() => void finish('chat')}>
@@ -155,23 +177,26 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
         <div>
           <label className="voice-check">
             <input type="checkbox" disabled={fixed} checked={commands} onChange={e => changeCommands(e.target.checked)}/>
-            允许语音控制贴屏
+            允许直接贴屏和查看装备
           </label>
-          <p>{commands ? '连着说「' + label + '，这张图还有什么没做」「' + label + '，贴到右边」或「' + label + '，收起来」。只做本地贴屏，不改进度。'
-            : '默认只留可编辑草稿。勾选后可直接贴本图待办、最近回答和临时便签，也可收起。'}</p>
+          <p>{commands ? '只操作本机贴屏和已交付的装备。语音不会读取剪贴板或改进度，便签要先核对。'
+            : '默认只留草稿。勾选后可直接贴本图待办、最近回答、已选属性，收起贴屏或查看已交付装备。'}</p>
         </div>
         <p>仅在游戏前台用默认麦克风。本地识别，不保存或上传录音。切出暂停，关工作台后仍在托盘运行。</p>
-        <details><summary>怎么提问和记便签</summary>
-          <p>说「{label}，这张图还漏了什么」。开启贴屏控制后，也可说「{label}，帮我记一下，回城换戒指」。单独唤醒后 7 秒内说下一句只会留草稿。</p>
+        <details><summary>唤醒和常用说法</summary>
+          <p>连着说「{label}，看看装备」「{label}，贴到右边」「{label}，收起刚才那张」或「{label}，这张图还有什么没做」。</p>
+          <p>没有装备时，在「截图与装备」开启快捷交付，Ctrl+C 复制后 8 秒内按 Alt+Q。勾选三条属性后可说「{label}，把这三条属性留下」。</p>
+          <p>「{label}，帮我记一下，回城换戒指」会留便签草稿。单独唤醒后 7 秒内说的下一句也只留草稿。</p>
           <p>外放或邻座可能误唤醒，同屋建议选不同唤醒词。可随时从托盘关闭语音输入。</p>
         </details>
       </>}
       {s && !s.enabled && (!s.installed || s.phase === 'error') && <div className="voice-pack">
         <strong>离线语音包 · 约 181 MB</strong>
-        <p>从 GitHub 下载 k2-fsa 的 SenseVoiceSmall 量化模型与 sherpa-onnx，自动校验。预留 550 MB，安装完成后不会自动开麦。</p>
+          <p>从 GitHub 下载 k2-fsa 的 SenseVoiceSmall 量化模型与 sherpa-onnx，自动校验。预留 550 MB，安装完成后不会自动开麦。</p>
         <details>
           <summary>离线安装</summary>
-          <p>将已校验的 voice-pack 文件夹放在 campfire-core.exe 同一目录。检查通过后点开启。</p>
+            <p>把已校验的语音包放在 %LOCALAPPDATA%\Campfire\v1\voice-pack，重开篝火后手动开启。移除时先彻底退出篝火，再删除该语音包目录。</p>
+            <p>模型来自 FunAudioLLM / FunASR 和阿里通义语音实验室。来源、许可和版本见包内 VOICE.md。</p>
         </details>
       </div>}
       {muted && <p className="warning">请先解除篝火静音。</p>}

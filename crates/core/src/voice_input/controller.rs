@@ -119,6 +119,25 @@ impl Controller {
         match control {
             Control::Status | Control::Stop => (),
             Control::Review => review = true,
+            Control::Revise { id, text } => {
+                if id != self.serial || self.pending.is_none() {
+                    return self.error("草稿已过期，请重新唤醒。");
+                }
+                if text.chars().count() > 300
+                    || text.chars().any(char::is_control)
+                    || campfire_protocol::credential::looks_like_key(&text)
+                {
+                    return self.error("草稿过长或包含敏感信息。");
+                }
+                // Re-evaluate an edited local draft without rearming a direct
+                // command, extending its lifetime or calling the router.
+                if let Some((_, turn)) = self.pending.as_mut() {
+                    turn.action = super::gate::revised_command(&text, self.wake);
+                    turn.text = text;
+                    turn.direct = false;
+                }
+                review = true;
+            }
             Control::Discard { id } => {
                 if id != self.serial || self.pending.take().is_none() {
                     return self.error("草稿已过期，请重新唤醒。");
@@ -206,18 +225,12 @@ impl Controller {
                 if self.commands
                     && turn.direct
                     && let Some(action) = turn.action.clone()
+                    && let Some(hint) = super::gate::direct_hint(&action)
+                    && route(action)
                 {
-                    let hint = match &action {
-                        LocalAction::Pin { .. } => "已贴到屏幕",
-                        LocalAction::MapTodo {} => "已贴当前地图待办",
-                        LocalAction::Memo { .. } => "已贴临时便签",
-                        LocalAction::HidePins { .. } => "已收起贴屏",
-                    };
-                    if route(action) {
-                        self.notice = Some((Instant::now(), hint));
-                        self.phase(Phase::Waiting, "等待唤醒。");
-                        return;
-                    }
+                    self.notice = Some((Instant::now(), hint));
+                    self.phase(Phase::Waiting, "等待唤醒。");
+                    return;
                 }
                 self.invalidate();
                 self.serial = self.serial.wrapping_add(1).max(1);

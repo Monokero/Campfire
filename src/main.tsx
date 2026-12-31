@@ -322,7 +322,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
             <div className="buttons">
               <VoiceInput key={scope} scope={scope} muted={s.muted} draftBusy={!!input.trim()}
                 onDraft={draft} onIntent={action => {
-                  if (action.type === 'look' || action.type === 'read_item') return
+                  if (action.type === 'look') return
                   send({ op: 'local', action, scope })
                 }} />
               <IconButton className="primary" disabled={!input.trim() || s.thinking} onClick={ask} label="发送"><ArrowUp /></IconButton>

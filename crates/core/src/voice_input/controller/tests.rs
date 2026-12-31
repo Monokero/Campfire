@@ -5,6 +5,61 @@ use std::sync::mpsc::SyncSender;
 
 const A: &str = "1:2:3";
 
+/// Explicit network opt-in, fresh test directory only. Never start recording.
+#[test]
+#[ignore = "downloads ~181 MB from upstream; requires fresh isolated test directory"]
+fn install_online() {
+    use super::super::sense::Sense;
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.tools/voice/download-test");
+    let target = campfire_protocol::directory();
+    assert_eq!(
+        std::env::var("CAMPFIRE_TEST_VOICE_DOWNLOAD").as_deref(),
+        Ok("1")
+    );
+    assert!(target.is_absolute() && !target.exists());
+    std::fs::create_dir_all(&root).unwrap();
+    assert_eq!(
+        target.parent().unwrap().canonicalize().unwrap(),
+        root.canonicalize().unwrap()
+    );
+    std::fs::create_dir(&target).unwrap();
+    let mut c = Controller::new(true);
+    c.tick(A, false, false, |_| unreachable!());
+    let start = Instant::now();
+    assert_eq!(c.request(A, Control::Install).phase, Phase::Installing);
+    while c.phase == Phase::Installing {
+        thread::sleep(Duration::from_millis(250));
+        c.tick(A, false, false, |_| unreachable!());
+        assert!(c.worker.is_none() && c.device.is_none());
+        assert!(start.elapsed() < Duration::from_secs(1900));
+    }
+    let state = c.request(A, Control::Status);
+    assert_eq!(state.phase, Phase::Off, "{}", state.hint);
+    assert!(state.installed && !state.enabled);
+    let dest = target.join("voice-pack");
+    assert_eq!(pack::available(), Some(dest.clone()));
+    eprintln!(
+        "download, extract and verify: {:?}, opt-in still off",
+        start.elapsed()
+    );
+    let engine = Sense::open(&dest).unwrap();
+    assert!(engine.recognize(&[0; 16000]).unwrap().is_empty());
+    let input = super::super::replay::pcm("shortpin");
+    let mut gate = super::super::gate::Gate::new(Wake::Campfire);
+    let mut audio = vec![0; 4800];
+    audio.extend(input);
+    audio.extend(vec![0; 16000]);
+    let mut identified = false;
+    for frame in audio.as_chunks::<{ super::super::gate::FRAME }>().0 {
+        if let Some(Event::Review(t)) = gate.push(frame, |s| engine.recognize(s)).unwrap() {
+            identified = t.direct && matches!(t.action, Some(LocalAction::Pin { .. }));
+        }
+    }
+    assert!(identified);
+    assert!(!c.request(A, Control::Status).enabled);
+}
+
 fn running(commands: bool) -> (Controller, SyncSender<Update>) {
     let mut c = Controller::new(true);
     let (worker, tx) = Worker::standin();
@@ -149,4 +204,61 @@ fn current_map_needs_explicit_local_grammar_and_an_available_map() {
         false
     });
     assert_eq!(c.request(A, Control::Review).draft.as_deref(), Some(exact));
+}
+
+#[test]
+fn edits_are_validated_again_but_never_sent_or_executed() {
+    let (mut c, tx) = running(true);
+    // The controller must still hold a memo for review if the decoder
+    // accidentally reports it as direct.
+    tx.send(Update::Voice(
+        1,
+        Event::Review(Turn {
+            text: "帮我记一下回程换戒指".into(),
+            action: Some(LocalAction::Memo {
+                text: "回程换戒指".into(),
+            }),
+            direct: true,
+        }),
+    ))
+    .unwrap();
+    c.tick(A, true, false, |_| unreachable!());
+    let state = c.request(A, Control::Review);
+    assert!(state.id > 0 && state.intent.is_some());
+    let revise = |text: &str| Control::Revise {
+        id: state.id,
+        text: text.to_string(),
+    };
+    let created = c.pending.as_ref().unwrap().0;
+    assert_eq!(c.request("old", revise("看看装备")).phase, Phase::Error);
+    for (text, intent) in [
+        (
+            "帮我记一下回城换戒指",
+            Some(LocalAction::Memo {
+                text: "回城换戒指".into(),
+            }),
+        ),
+        ("抗钢复制的装备", None),
+        ("看刚复制的装备", Some(LocalAction::ReadItem {})),
+        ("勾火把刚才那条贴在右边", None),
+        (
+            "篝火，把刚才那条贴在右边",
+            Some(LocalAction::Pin {
+                side: Some(campfire_protocol::voice_input::Side::Right),
+                count: None,
+            }),
+        ),
+        ("看看装备吗", None),
+    ] {
+        let checked = c.request(A, revise(text));
+        assert_eq!(checked.draft.as_deref(), Some(text));
+        assert_eq!(checked.intent, intent);
+        assert_eq!(c.pending.as_ref().unwrap().0, created);
+        assert!(!c.pending.as_ref().unwrap().1.direct);
+        assert!(c.request(A, Control::Status).draft.is_none());
+        c.tick(A, true, false, |_| unreachable!());
+    }
+    c.pending.as_mut().unwrap().0 -= MAX_DRAFT;
+    assert_eq!(c.request(A, revise("看看装备")).phase, Phase::Error);
+    assert!(c.pending.is_none());
 }

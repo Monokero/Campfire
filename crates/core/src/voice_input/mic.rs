@@ -32,6 +32,10 @@ unsafe extern "system" fn done(_: HWAVEIN, msg: u32, _: usize, header: usize, _:
 
 pub struct Device {
     handle: HWAVEIN,
+    #[expect(
+        clippy::vec_box,
+        reason = "WinMM retains stable pointers to registered buffers and completion flags"
+    )]
     buffers: Vec<Box<Buffer>>,
     next: usize,
     last: Instant,
