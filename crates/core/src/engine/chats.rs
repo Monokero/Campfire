@@ -20,7 +20,7 @@ struct Chat {
 }
 
 pub(super) struct Threads {
-    revision: u32,
+    pub(super) revision: u32,
     active: u32,
     next: u32,
     saved: Vec<Chat>,

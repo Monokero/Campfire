@@ -4,9 +4,9 @@ import { version } from '../package.json'
 import {
   ArrowUp, Bell, BellOff, Brain, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Coins, Eraser, Flame,
   Footprints, Gift, History, Hourglass, House, Map, MessageCirclePlus, Moon, NotebookPen, ScrollText, Pause, Pencil, Pin, Play, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
-  Sparkles, Trash2, Volume2, VolumeX, X,
+  Sparkles, StickyNote, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
-import { attach, chat, clock, dispatch, type Action, type ChatCommand, type Session } from './api'
+import { attach, chat, clock, sceneScope, dispatch, type Action, type ChatCommand, type Session } from './api'
 import Scenery from './Scenery'
 import { Atlas, MapSummary, MapReason } from './Atlas'
 import { Dialog, IconButton } from './Controls'
@@ -18,7 +18,9 @@ import './theme.css'
 import './shell.css'
 import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
-type Modal = 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
+import { PinAction, PinsPanel } from './features/pins'
+
+type Modal = 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
 type Send = (type: Action, value?: string) => void
 const locations = { town: '回到城镇', field: '野外探索', unknown: '等你报点' }
 const sources = {
@@ -83,9 +85,10 @@ function Reports({ s, send, open, promise }: PaneProps & { open: Expand; promise
               </div>
             </form>
           ) : (
-            <div className="saved">
+            <div className="saved" data-pin-source>
               <p>{s.note}</p>
               <div className="buttons">
+                <PinAction scope={sceneScope(s)} text={s.note} label="贴出回城约定" />
                 <IconButton label="修改" tip="修改约定" onClick={() => { setDraft(s.note); edit(true) }}><Pencil /></IconButton>
                 <IconButton label="取消约定" onClick={() => send('note', '')}><Trash2 /></IconButton>
               </div>
@@ -145,6 +148,7 @@ function Preferences({ s, send, open, close }: PaneProps & { open: Expand; close
     <Dialog title="设置与工具" icon={<Settings2 />} close={close}>
       <div className="tool-list">
         <button aria-label="模型设置" onClick={() => open('model')}><Brain />模型设置<small>{s.deepseek?.enabled ? 'DeepSeek' : s.model ? 'Ollama' : '本地引导'}</small><ChevronRight /></button>
+        <button aria-label="图文贴屏" onClick={() => open('pins')}><StickyNote />图文贴屏<small>文字与图片</small><ChevronRight /></button>
         <button aria-label="冒险与地图" onClick={() => open('explorer')}><Map />冒险与地图<small>档案、报点与监听</small><ChevronRight /></button>
         <button aria-label="提醒依据与记录" onClick={() => open('inspector')}><ScrollText />提醒依据与记录<small>本局轨迹</small><ChevronRight /></button>
         <hr />
@@ -474,6 +478,7 @@ function App() {
       {modal === 'atlas' && <Atlas s={s} send={request} close={close} />}
       {modal === 'model' && <ModelSettings s={s} close={close} sync={set} />}
       {modal === 'price' && <PriceDialog close={close} />}
+      {modal === 'pins' && <PinsPanel scope={sceneScope(s)} close={close} />}
       {(modal === 'stop' || modal === 'reset' || modal === 'update') && (
         <Dialog title={modal === 'update' ? `更新到 ${selectedVersion}？` : modal === 'stop' ? '退出篝火和后台？' : '开始新一局？'} close={close}>
           <p>

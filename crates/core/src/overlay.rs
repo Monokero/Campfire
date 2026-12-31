@@ -18,7 +18,26 @@ use std::{
     time::{Duration, Instant},
 };
 pub(crate) use target::Mode;
-use target::Target;
+pub(crate) use target::Target;
+
+// Expose only the occupied physical rectangle to the non-interactive pins.
+// No external HWND lookup, click tokens or checklist content.
+static OCCUPIED: std::sync::Mutex<Option<RECT>> = std::sync::Mutex::new(None);
+
+pub(crate) fn occupied() -> Option<RECT> {
+    *OCCUPIED.lock().ok()?
+}
+
+fn reserve(frame: Option<Frame>) {
+    if let Ok(mut area) = OCCUPIED.lock() {
+        *area = frame.map(|f| RECT {
+            left: f.x,
+            top: f.y,
+            right: f.x + f.width,
+            bottom: f.y + f.height,
+        });
+    }
+}
 use windows_sys::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -279,6 +298,7 @@ impl Panel {
             });
             let Some(frame) = next else {
                 if self.frame.take().is_some() {
+                    reserve(None);
                     self.cancel(hwnd);
                     self.hover = None;
                     ShowWindow(hwnd, SW_HIDE);
@@ -294,6 +314,7 @@ impl Panel {
                 .is_none_or(|old| old.width != frame.width || old.height != frame.height);
             self.frame = next;
             if moved {
+                reserve(next);
                 let mut flags = SWP_NOACTIVATE;
                 if self.target.mode != Mode::Hidden {
                     flags |= SWP_SHOWWINDOW;
@@ -561,6 +582,7 @@ fn run(panel: Panel) {
             }
         }
         DestroyWindow(hwnd);
+        reserve(None);
         PANEL.with(|cell| {
             cell.replace(None);
         });

@@ -216,6 +216,10 @@ impl Journal {
     fn status(&self, key: &str) -> &str {
         self.marks().get(key).map_or("unsure", String::as_str)
     }
+    #[cfg(windows)]
+    pub fn active_profile(&self) -> u16 {
+        self.save.profile
+    }
     pub fn clear_route(&mut self) {
         self.ambiguous = false;
         self.visits.clear();

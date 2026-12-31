@@ -141,6 +141,10 @@ export type Session = {
 }
 export const oldCoreHint = '请从托盘完全退出旧版篝火，再打开新版以启用分类和勾选。'
 export const attach = () => invoke<Session>('attach')
+// Mirror Engine::scene_scope. A late image, utterance or press belongs only to
+// the local character and chat revision that originally requested it.
+export const sceneScope = (s: Session) =>
+  [s.session, s.campaign.profile, s.campaign.revision, s.chat?.revision ?? 0].join(':')
 export type KeyOperation = 'test' | 'enable' | 'enable_auto' | 'enable_context' | 'enable_auto_context' | 'delete'
 export const configureDeepSeek = (operation: KeyOperation, key: string) =>
   invoke<Session>('deepseek', { operation, key })

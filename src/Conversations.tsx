@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bell, Check, ChevronRight, Copy, Flame, History, MessageCirclePlus, Search, X } from 'lucide-react'
 import { Dialog, IconButton } from './Controls'
-import { chat, clock, type ChatCommand, type ChatHit, type Session } from './api'
+import { chat, clock, sceneScope, type ChatCommand, type ChatHit, type Session } from './api'
+import { PinAction } from './features/pins'
 
 type Browse = { s: Session; change: (operation: ChatCommand) => void; close: () => void }
 
@@ -112,11 +113,12 @@ export function Messages({ s }: { s: Session }) {
       {rows.map((m, i) => (
         <article className={m.kind} key={m.at + '-' + i + m.text.slice(0, 16)}>
           {m.kind !== 'user' && <div className="avatar">{m.kind === 'alert' ? <Bell /> : <Flame />}</div>}
-          <div className="message">
+          <div className="message" data-pin-source>
             <div className="who">
               {m.kind === 'user' ? '我' : m.kind === 'alert' ? '回城提醒' : '篝火'}
               <time>{clock(m.at)}</time>
               <CopyAnswer text={m.text} />
+              <PinAction scope={sceneScope(s)} text={m.text} />
             </div>
             <p>{m.text}</p>
           </div>
