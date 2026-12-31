@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { version } from '../package.json'
 import {
   ArrowUp, Bell, BellOff, Brain, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Coins, Eraser, Flame,
-  Footprints, Gift, History, Hourglass, House, Map, MessageCirclePlus, Moon, NotebookPen, ScrollText, Pause, Pencil, Pin, Play, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
+  Footprints, Gift, History, Hourglass, House, Map, MessageCirclePlus, Moon, NotebookPen, ScrollText, Pause, Pencil, Pin, Play, Route, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
   Sparkles, StickyNote, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { attach, chat, clock, sceneScope, dispatch, type Action, type ChatCommand, type Session } from './api'
@@ -22,7 +22,8 @@ import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
 import { PinAction, PinsPanel } from './features/pins'
 
-type Modal = 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
+const BuildsPanel = lazy(() => import('./features/builds').then(module => ({ default: module.BuildsPanel })))
+type Modal = 'builds' | 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
 type Send = (type: Action | ChatCommand, value?: string) => void
 const locations = { town: '回到城镇', field: '野外探索', unknown: '等你报点' }
 const sources = {
@@ -150,6 +151,7 @@ function Preferences({ s, send, open, close }: PaneProps & { open: Expand; close
     <Dialog title="设置与工具" icon={<Settings2 />} close={close}>
       <div className="tool-list">
         <button aria-label="模型设置" onClick={() => open('model')}><Brain />模型设置<small>{s.deepseek?.enabled ? 'DeepSeek' : s.model ? 'Ollama' : '本地引导'}</small><ChevronRight /></button>
+        <button aria-label="BD 顾问" onClick={() => open('builds')}><Route />BD 顾问<small>路线与换装</small><ChevronRight /></button>
         <button aria-label="图文贴屏" onClick={() => open('pins')}><StickyNote />图文贴屏<small>文字与图片</small><ChevronRight /></button>
         <button aria-label="冒险与地图" onClick={() => open('explorer')}><Map />冒险与地图<small>档案、报点与监听</small><ChevronRight /></button>
         <button aria-label="提醒依据与记录" onClick={() => open('inspector')}><ScrollText />提醒依据与记录<small>本局轨迹</small><ChevronRight /></button>
@@ -502,6 +504,7 @@ function App() {
       </header>
       <Conversation key={s.session} s={s} send={request} open={show} />
       {modal === 'history' && <ChatHistory key={s.chat?.revision} s={s} close={close} change={op => { request(op); close() }} />}
+      {modal === 'builds' && <Suspense fallback={null}><BuildsPanel scope={sceneScope(s)} close={close} /></Suspense>}
       {modal === 'settings' && <Preferences s={s} send={request} open={show} close={close} />}
       {(modal === 'explorer' || modal === 'promise') &&
         <Dialog title={modal === 'promise' ? '回城约定' : '冒险与地图'} close={close} icon={modal === 'promise' ? <NotebookPen /> : <Map />}>

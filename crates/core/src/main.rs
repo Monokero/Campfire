@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(windows)]
+mod builds;
 mod deepseek;
 mod engine;
 mod journal;
@@ -112,6 +114,8 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     let perception = perception::Controller::new(live);
     #[cfg(windows)]
+    let builds = builds::Controller::new(&dir);
+    #[cfg(windows)]
     let mut microphone = voice_input::Controller::new(live);
     #[cfg(windows)]
     let mut voice_target = overlay::Target::new(mode);
@@ -164,6 +168,7 @@ fn serve(inherit: bool) -> io::Result<()> {
         {
             let scope = engine.scene_scope();
             perception.sync(&scope);
+            builds.sync(&scope, None, None);
             if let Some(pins) = &pins {
                 pins.sync(&scope);
                 if hint_epoch != engine.map_epoch() {
@@ -269,6 +274,7 @@ fn serve(inherit: bool) -> io::Result<()> {
                     #[cfg(windows)]
                     {
                         perception.sync(&engine.scene_scope());
+                        builds.sync(&engine.scene_scope(), None, None);
                         snapshot.perception = perception.signal();
                     }
                     #[cfg(windows)]
@@ -343,6 +349,8 @@ fn main() -> io::Result<()> {
     let action = match args.next().as_deref() {
         None => return serve(false),
         Some("--inherit-idle") => return serve(true),
+        #[cfg(windows)]
+        Some("--builds-worker") if args.next().is_none() => return builds::worker(),
         Some("--audit") => {
             return poe2::log::audit(std::path::Path::new(&args.next().unwrap_or_default()));
         }

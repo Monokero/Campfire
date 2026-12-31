@@ -14,7 +14,14 @@ time = "0.3"
 sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
+base64 = "0.23"
+flate2 = "1"
+quick-xml = "0.42"
 windows-sys = { workspace = true, features = [
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_System_JobObjects",
+    "Win32_System_ProcessStatus",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Storage_FileSystem",

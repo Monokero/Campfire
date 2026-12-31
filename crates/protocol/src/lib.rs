@@ -1,4 +1,5 @@
 //! Local IPC. Only the desktop shell reads the endpoint file. No browser HTTP API.
+pub mod builds;
 pub mod chat;
 pub mod credential;
 #[cfg(windows)]
