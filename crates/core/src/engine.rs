@@ -1364,6 +1364,7 @@ impl<A: Adapter> Engine<A> {
         self.tick_ms(now);
         let (decision, reason, waiting) = self.decision(t);
         Snapshot {
+            perception: None,
             overlay: None,
             update: String::new(),
             campaign: self.journal.snapshot(t),

@@ -15,6 +15,7 @@ import { OverlayPanel } from './OverlayPanel'
 import { ModelSettings } from './ModelSettings'
 import './theme.css'
 import { PinAction, PinsPanel } from './features/pins'
+import { usePerception } from './features/perception'
 import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
 const pinScope = (s: Session) => [s.session, s.campaign.profile, s.campaign.revision].join(':')
@@ -140,6 +141,8 @@ function Reports({ s, send, open, hidden }: PaneProps & { open: Expand; hidden: 
 
 function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
   const [input, setInput] = useState('')
+  const inspect = usePerception({ scope: pinScope(s), signal: s.perception,
+    onDraft: text => setInput(old => old.trim() ? old : text), hasDraft: !!input.trim() })
   const [blockedKey, blockKey] = useState(false)
   useEffect(() => { setInput(''); blockKey(false) }, [s.campaign.revision])
   const [ideas, setIdeas] = useState(false)
@@ -272,6 +275,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
             value={input}
             maxLength={320}
             aria-label="和篝火说话"
+            onPaste={inspect.paste}
             onChange={(e) => {
               const blocked = /sk-[a-z0-9_-]{8,}/i.test(e.target.value)
               blockKey(blocked)
@@ -295,6 +299,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
               {s.level > 0 && <button className="text-button" onClick={() => send('answer')}>直接说</button>}
             </div>
             <div className="buttons">
+              {inspect.button}
               <div className="presets" ref={presets}>
                 <IconButton label="常用提问" aria-expanded={ideas} onClick={() => setIdeas(!ideas)}><CircleHelp /></IconButton>
                 {ideas && (
@@ -314,6 +319,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
           </div>
         </div>
       </div>
+      {inspect.panel}
     </main>
   )
 }

@@ -6,6 +6,8 @@ mod model;
 #[cfg(windows)]
 mod overlay;
 #[cfg(windows)]
+pub mod perception;
+#[cfg(windows)]
 pub mod pins;
 mod poe2;
 #[cfg(windows)]
@@ -24,7 +26,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn receive(stream: &TcpStream, token: &str) -> Option<Action> {
+enum Incoming {
+    Game(Action),
+    #[cfg(windows)]
+    Perception(campfire_protocol::perception::PerceptionRequest),
+}
+
+fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
     stream
         .set_read_timeout(Some(Duration::from_millis(400)))
         .ok()?;
@@ -36,8 +44,15 @@ fn receive(stream: &TcpStream, token: &str) -> Option<Action> {
     if !buf.ends_with('\n') {
         return None;
     }
-    let req: Request = serde_json::from_str(&buf).ok()?;
-    (req.token == token).then_some(req.action)
+    if let Ok(req) = serde_json::from_str::<Request>(&buf) {
+        return (req.token == token).then_some(Incoming::Game(req.action));
+    }
+    #[cfg(windows)]
+    if let Ok(req) = serde_json::from_str::<campfire_protocol::perception::PerceptionRequest>(&buf)
+    {
+        return (req.token == token).then_some(Incoming::Perception(req));
+    }
+    None
 }
 
 fn serve(inherit: bool) -> io::Result<()> {
@@ -85,8 +100,12 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     let mode = overlay::Mode::detect();
     #[cfg(windows)]
-    if mode == overlay::Mode::Game && std::env::var_os("CAMPFIRE_DATA_DIR").is_none() {
-        price_key::start();
+    let live = mode == overlay::Mode::Game && std::env::var_os("CAMPFIRE_DATA_DIR").is_none();
+    #[cfg(windows)]
+    let perception = perception::Controller::new(live);
+    #[cfg(windows)]
+    if live {
+        price_key::start(perception.watcher());
     }
     #[cfg(windows)]
     let pins = pins::Pins::start(mode, &dir);
@@ -128,8 +147,13 @@ fn serve(inherit: bool) -> io::Result<()> {
             speaker.stop();
         }
         #[cfg(windows)]
+        perception.sync(&engine.pin_scope());
+        #[cfg(windows)]
         if let Some(pins) = &pins {
             pins.sync(&engine.pin_scope());
+            if let Some(line) = perception.take_hint(&engine.pin_scope()) {
+                let _ = pins.hint(&engine.pin_scope(), &line);
+            }
         }
         #[cfg(windows)]
         if let Some(panel) = panel.as_ref() {
@@ -147,7 +171,16 @@ fn serve(inherit: bool) -> io::Result<()> {
         match listener.accept() {
             Ok((mut client, _)) => {
                 client.set_nonblocking(false)?;
-                if let Some(mut action) = receive(&client, &endpoint.token) {
+                let request = receive(&client, &endpoint.token);
+                #[cfg(windows)]
+                if let Some(Incoming::Perception(req)) = request {
+                    let result = perception.request(&req.scope, req.perception);
+                    let mut line = serde_json::to_vec(&result)?;
+                    line.push(b'\n');
+                    let _ = client.write_all(&line);
+                    continue;
+                }
+                if let Some(Incoming::Game(mut action)) = request {
                     #[cfg(windows)]
                     if controls.handle(&mut action) {
                         engine.journal.configure_checklist(controls.priorities());
@@ -170,6 +203,11 @@ fn serve(inherit: bool) -> io::Result<()> {
                         speaker.stop();
                     }
                     let mut snapshot = engine.update_ms(action, now);
+                    #[cfg(windows)]
+                    {
+                        perception.sync(&engine.pin_scope());
+                        snapshot.perception = perception.signal();
+                    }
                     #[cfg(windows)]
                     if let Some(pins) = &pins {
                         pins.sync(&engine.pin_scope());

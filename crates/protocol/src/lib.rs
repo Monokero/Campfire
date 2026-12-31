@@ -3,6 +3,7 @@ pub mod credential;
 #[cfg(windows)]
 pub mod desktop;
 pub mod model;
+pub mod perception;
 pub mod pins;
 pub mod pricing;
 use serde::{Deserialize, Serialize};
@@ -198,6 +199,8 @@ pub struct OverlayInfo {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perception: Option<perception::Signal>,
     // Clients attached to an older, still-running daemon can suggest restarting
     // that daemon without ever sending it a command it does not understand.
     #[serde(default)]

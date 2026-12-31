@@ -57,6 +57,7 @@ export type Line = { at: number; kind: 'coach' | 'user' | 'alert' | 'event' | 'e
 export type PriorityPrefs = { recommended: boolean; optional: boolean; exploration: boolean }
 export type Character = { name: string; class: string; level: number }
 export type Session = {
+  perception?: import('./features/perception').PerceptionSignal | null
   deepseek?: {
     enabled: boolean
     saved: boolean

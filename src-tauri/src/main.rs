@@ -3,6 +3,7 @@ use campfire_protocol::{Action, Snapshot, invoke};
 use std::{env, process::Command, time::Duration};
 #[cfg(windows)]
 mod install;
+mod perception;
 mod pins;
 mod price_window;
 mod prices;
@@ -136,6 +137,7 @@ fn main() {
             dispatch,
             reference,
             deepseek,
+            perception::perception_request,
             pins::pins_request,
             pins::pins_upload,
             pins::pins_preview,
