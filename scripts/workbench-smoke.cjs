@@ -45,8 +45,8 @@ async function visibleOnScreen(el) {
 
 async function testTips(page) {
   const tooltip = page.getByRole('tooltip')
-  const icons = await page.locator('header button.icon-button:visible:enabled, .shortcuts button.icon-button:visible:enabled, .presets button.icon-button:visible:enabled').all()
-  assert(icons.length >= 7, 'Common actions should be discoverable via icon buttons')
+  const icons = await page.locator('header button.icon-button:visible:enabled, .shortcuts button.icon-button:visible:enabled, .entry button.icon-button:visible:enabled').all()
+  assert(icons.length >= 9, 'Common actions including equipment and voice should expose accessible hints')
   for (const icon of icons) {
     const label = await icon.getAttribute('aria-label')
     assert.match(label, /\p{Script=Han}/u)
@@ -55,6 +55,15 @@ async function testTips(page) {
     assert.match(await tooltip.innerText(), /\p{Script=Han}/u)
     await page.mouse.move(0, 0)
     await tooltip.waitFor({ state: 'hidden' })
+    if (label === '截图与装备' || label === '语音输入') {
+      await icon.focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      assert(await icon.evaluate(el=>el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth)>=2))
+      await visibleOnScreen(tooltip)
+      await page.keyboard.press('Escape')
+      await tooltip.waitFor({ state:'hidden' })
+    }
   }
   // Return to the same button by keyboard, with the pointer elsewhere.
   await icons[0].focus()

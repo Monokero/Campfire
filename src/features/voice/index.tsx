@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
 import { AudioLines, Check, Download, Mic, MicOff, Pause, Pin, Trash2 } from 'lucide-react'
 import { Dialog, IconButton } from '../../Controls'
@@ -82,7 +83,7 @@ export function VoiceInput(props: Props) {
       tip={'语音输入 · ' + label} aria-haspopup="dialog" onClick={() => show(true)}>
       {s?.phase === 'ready' ? <AudioLines/> : s?.phase === 'paused' ? <Pause/> : <Mic/>}
     </IconButton>
-    {open && <VoicePanel key={props.scope} {...props} close={() => show(false)} />}
+    {open && createPortal(<VoicePanel key={props.scope} {...props} close={() => show(false)} />, document.body)}
   </>
 }
 

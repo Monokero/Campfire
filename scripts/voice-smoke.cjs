@@ -50,11 +50,44 @@ async function run(){
     }
   })
   const button=name=>page.getByRole('button',{name,exact:true})
+  // Test the embedded workbench, not only the panel in isolation. A circular
+  // chat send button must never constrain the modal's text or focus ring.
+  async function readable(name) {
+    const el=button(name)
+    await el.waitFor()
+    await el.evaluate(b=>Promise.all(b.getAnimations().map(a=>a.finished)))
+    const bounds=await el.evaluate(b=>{
+      const rect=b.getBoundingClientRect(), range=document.createRange()
+      range.selectNodeContents(b)
+      const content=range.getBoundingClientRect()
+      return { text:b.textContent, expanded:b.scrollWidth<=b.clientWidth+1,
+        visible:rect.top>=0 && rect.bottom<=innerHeight && rect.left>=0 && rect.right<=innerWidth,
+        contained:content.left>=rect.left+3 && content.right<=rect.right-3 &&
+          content.top>=rect.top+1 && content.bottom<=rect.bottom-1,
+        circle:rect.width<=rect.height+1, isolated:!b.closest('.composer') }
+    })
+    assert(bounds.expanded && bounds.visible && bounds.contained && !bounds.circle && bounds.isolated, JSON.stringify(bounds))
+  }
+  async function inspectFocus(name) {
+    const el=button(name)
+    await el.hover()
+    await readable(name)
+    await page.mouse.move(1,1)
+    await el.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    assert(await el.evaluate(b=>b.matches(':focus-visible') && parseFloat(getComputedStyle(b).outlineWidth)>=2),name)
+    await readable(name)
+  }
   await button('语音输入').click()
   await button('下载并校验 · 181 MB').waitFor()
   assert.equal(await button('开启语音输入').count(),0)
+  await readable('下载并校验 · 181 MB')
   await page.screenshot({path:'.tools/voice-empty.png'})
   await page.setViewportSize({width:440,height:460})
+  await readable('下载并校验 · 181 MB')
+  await page.screenshot({path:'.tools/voice-start.png'})
+  await inspectFocus('下载并校验 · 181 MB')
   await page.screenshot({path:'.tools/voice-small.png'})
   await page.getByText('离线安装',{exact:true}).click()
   assert((await page.getByRole('dialog').innerText()).includes('%LOCALAPPDATA%\\Campfire\\v1\\voice-pack'))
@@ -63,6 +96,8 @@ async function run(){
   await page.evaluate(()=>Object.assign(window.mockVoice,{installed:true,phase:'off'}))
   await button('开启语音输入').waitFor()
   assert.equal(await page.evaluate(()=>window.mockVoice.enabled),false)
+  await inspectFocus('开启语音输入')
+  await page.screenshot({path:'.tools/voice-installed.png'})
   await button('你好小松').click()
   const opt=page.getByRole('checkbox',{name:'允许直接贴屏和查看装备'})
   assert.equal(await opt.isChecked(),false)
@@ -71,6 +106,8 @@ async function run(){
   await button('停止收音').waitFor()
   await page.getByText('已暂停',{exact:true}).waitFor()
   await page.locator('dialog summary').first().click()
+  await page.locator('.voice-controls button:enabled').waitFor()
+  await readable('停止收音')
   await page.screenshot({path:'.tools/voice-small-on.png'})
   for (const name of ['关闭语音输入','停止收音']) {
     assert(await button(name).evaluate(el=>{
@@ -83,6 +120,7 @@ async function run(){
   const draft=page.getByRole('textbox',{name:'刚才听到'})
   await draft.waitFor()
   await draft.fill('还有什么奖励没拿？')
+  await inspectFocus('填入提问')
   await page.screenshot({path:'.tools/voice-review.png'})
   await button('填入提问').click()
   await page.setViewportSize({width:1050,height:780})
@@ -93,6 +131,7 @@ async function run(){
   await button('语音输入').click()
   await draft.waitFor()
   assert.equal(await button('填入提问').isDisabled(),true)
+  await readable('填入提问')
   await button('丢弃').click()
   await page.getByText('已暂停',{exact:true}).waitFor()
   assert.deepEqual(session.errors,[])
