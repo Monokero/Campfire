@@ -40,10 +40,11 @@ function ipc(op,scopeID=scope(),image,kind='advisor'){
   return new Promise((resolve,reject)=>{
     const socket=net.connect(ep.port,'127.0.0.1')
     const header={token:ep.token,scope:scopeID,[kind]:op}
+    if(kind==='action')delete header.scope
     if(image)header.size=image.length
     socket.on('connect',()=>socket.write(JSON.stringify(header)+'\n'))
     socket.setTimeout(4500,()=>socket.destroy(new Error('timeout')))
-    socket.on('error',reject)
+    socket.on('error',error=>reject(new Error(kind+' '+op.type+' '+error.message)))
     const parts=[]
     socket.on('data',chunk=>{
       if(image){
@@ -107,6 +108,7 @@ async function run(){
   assert.equal(calls.length,0)
   await ipc({type:'clear'})
   page=await qa.open({width:440,height:460})
+  await page.exposeFunction('advisorPoll',()=>ipc({type:'state'},'',null,'action'))
   await page.exposeFunction('advisorBridge',async(cmd,{scope,op,image})=>{
     try {
       const next=await ipc(op,scope,image,cmd==='perception_request'?'perception':'advisor')
@@ -116,11 +118,12 @@ async function run(){
   })
   await page.evaluate(()=>{
     const old=window.__TAURI_INTERNALS__.invoke
-    // The CLI smoke bridge uses sync subprocesses. Don't block its Node event
-    // loop between the authenticated crop header and the socket ACK.
+    // The normal CLI bridge uses execFileSync. Poll the actual daemon over
+    // asynchronous sockets instead, so Node can answer its 400 ms handshake.
     let pending
     window.__TAURI_INTERNALS__.invoke=async(cmd,args)=>{
       if(pending)await pending
+      if(cmd==='dispatch'&&args?.action?.type==='state')return window.advisorPoll()
       if(cmd==='advisor_request'&&args?.image){
         try{return await (pending=window.advisorBridge(cmd,args))}finally{pending=null}
       }
@@ -266,6 +269,8 @@ async function run(){
   assert.equal(await question.inputValue(),'过期后继续修改')
   assert.equal(count,calls.length)
   await click('关闭图文顾问')
+  await page.close()
+  page=undefined
   const stale=(await ipc(search)).plan.id
   key='sk-test-'+randomUUID()
   qa.deepseek('enable',key)
