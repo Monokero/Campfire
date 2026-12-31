@@ -30,13 +30,13 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn start(muted: bool, demo: bool) -> Option<Self> {
+    pub fn start(muted: bool, demo: bool, pins: Option<crate::pins::TrayControl>) -> Option<Self> {
         let (ready, started) = mpsc::channel();
         let (finished, stopped) = mpsc::channel();
         thread::Builder::new()
             .name("campfire-tray".into())
             .spawn(move || {
-                if let Err(err) = run(ready, muted, demo) {
+                if let Err(err) = run(ready, muted, demo, pins) {
                     eprintln!("Notification area: {err}");
                 }
                 let _ = finished.send(());
@@ -123,7 +123,12 @@ fn identity(exe: &std::path::Path, role: &str) -> u128 {
     u128::from_be_bytes(bytes)
 }
 
-fn run(ready: Sender<u32>, mut muted: bool, demo: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn run(
+    ready: Sender<u32>,
+    mut muted: bool,
+    demo: bool,
+    pins: Option<crate::pins::TrayControl>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let title = if demo {
         "清单演示 · 独立档案"
     } else {
@@ -138,6 +143,7 @@ fn run(ready: Sender<u32>, mut muted: bool, demo: bool) -> Result<(), Box<dyn st
     };
     let show = MenuItem::new(title, !demo, None);
     let toggle = MenuItem::new(labels(muted).0, true, None);
+    let fold_pins = MenuItem::new("收起全部贴条", pins.is_some(), None);
     let exit = MenuItem::new(
         if demo {
             "结束清单演示"
@@ -149,8 +155,16 @@ fn run(ready: Sender<u32>, mut muted: bool, demo: bool) -> Result<(), Box<dyn st
     );
     let menu = if demo {
         Menu::with_items(&[&show, &PredefinedMenuItem::separator(), &exit])?
-    } else {
+    } else if pins.is_none() {
         Menu::with_items(&[&show, &toggle, &PredefinedMenuItem::separator(), &exit])?
+    } else {
+        Menu::with_items(&[
+            &show,
+            &toggle,
+            &fold_pins,
+            &PredefinedMenuItem::separator(),
+            &exit,
+        ])?
     };
     let exe = env::current_exe()?.canonicalize()?;
     let role = if demo {
@@ -212,6 +226,10 @@ fn run(ready: Sender<u32>, mut muted: bool, demo: bool) -> Result<(), Box<dyn st
         for event in MenuEvent::receiver().try_iter() {
             if !demo && event.id() == show.id() {
                 let _ = open(&mut launched);
+            } else if !demo && event.id() == fold_pins.id() {
+                if let Some(pins) = &pins {
+                    pins.hide_all();
+                }
             } else if !demo && event.id() == toggle.id() {
                 let _ = invoke(if muted { Action::Unmute } else { Action::Mute });
             } else if event.id() == exit.id() && invoke(Action::Stop).is_ok() {

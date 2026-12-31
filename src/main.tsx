@@ -5,7 +5,7 @@ import {
   ArrowUp, Bell, BellOff, BookOpen, Brain, Check, ChevronDown, CircleHelp, Clock3, Coins, Eraser, Flame,
   Footprints, Gift, History, Hourglass, House, Map, MessageCircle, Moon, NotebookPen, PanelLeft,
   PanelRight, Pause, Pencil, Pin, Play, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
-  Sparkles, Trash2, Volume2, VolumeX, X,
+  Sparkles, StickyNote, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { attach, clock, dispatch, type Action, type Session } from './api'
 import Scenery from './Scenery'
@@ -14,9 +14,11 @@ import { Dialog, IconButton } from './Controls'
 import { OverlayPanel } from './OverlayPanel'
 import { ModelSettings } from './ModelSettings'
 import './theme.css'
+import { PinAction, PinsPanel } from './features/pins'
 import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
-type Modal = 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price'
+const pinScope = (s: Session) => [s.session, s.campaign.profile, s.campaign.revision].join(':')
+type Modal = 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price'
 type Send = (type: Action, value?: string) => void
 const locations = { town: '回到城镇', field: '野外探索', unknown: '等你报点' }
 const sources = {
@@ -81,6 +83,7 @@ function Reports({ s, send, open, hidden }: PaneProps & { open: Expand; hidden: 
             <div className="saved">
               <p>{s.note}</p>
               <div className="buttons">
+                <PinAction scope={pinScope(s)} text={s.note} label="贴出回城约定" />
                 <IconButton label="修改" tip="修改约定" onClick={() => { setDraft(s.note); edit(true) }}><Pencil /></IconButton>
                 <IconButton label="取消约定" onClick={() => send('note', '')}><Trash2 /></IconButton>
               </div>
@@ -253,6 +256,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
               <div className="who">
                 {m.kind === 'user' ? '我' : m.kind === 'alert' ? '回城提醒' : '篝火'}{' '}
                 <time>{clock(m.at)}</time>
+                <PinAction scope={pinScope(s)} text={m.text} />
               </div>
               <p>{m.text}</p>
             </div>
@@ -461,6 +465,8 @@ function App() {
         ><PanelLeft /></IconButton>
         <div className="live" title="后台在线"><i /><time>本局 {clock(s.elapsed)}</time></div>
         <div className="buttons controls">
+          <IconButton label="图文贴屏" tip="图文贴屏 · 写备忘或粘贴图片" aria-haspopup="dialog"
+            onClick={() => show('pins')}><StickyNote /></IconButton>
           <IconButton label="快速查价" tip="快速查价 · 物品与通货" aria-haspopup="dialog"
             onClick={() => show('price')}><Coins /></IconButton>
           <span className="divider" />
@@ -501,6 +507,7 @@ function App() {
       {modal === 'atlas' && <Atlas s={s} send={request} close={close} />}
       {modal === 'model' && <ModelSettings s={s} close={close} sync={set} />}
       {modal === 'price' && <PriceDialog close={close} />}
+      {modal === 'pins' && <PinsPanel scope={pinScope(s)} close={close} />}
       {(modal === 'stop' || modal === 'reset' || modal === 'update') && (
         <Dialog title={modal === 'update' ? `更新到 ${selectedVersion}？` : modal === 'stop' ? '退出篝火和后台？' : '开始新一局？'} close={close}>
           <p>
