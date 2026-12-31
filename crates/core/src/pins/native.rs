@@ -1,6 +1,11 @@
 //! Each pin has its own non-activating, always click-through layered HWND.
 //! No keyboard or mouse hooks. All HWND/GDI lifetime stays on this thread.
-use super::{Mode, Shared, Store, layout::Area, paint::Surface, store::Pin};
+use super::{
+    Mode, Shared, Store,
+    layout::Area,
+    paint::{Dimensions, Surface},
+    store::Pin,
+};
 use crate::overlay::{Target as Game, occupied};
 use campfire_protocol::pins::Visibility;
 use std::{
@@ -76,17 +81,9 @@ impl Drop for Registration {
     }
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
-struct Key {
-    width: i32,
-    height: i32,
-    dpi: i32,
-    scale: u8,
-}
-
 struct Window {
     hwnd: HWND,
-    surface: Option<(Key, Surface)>,
+    surface: Option<(Dimensions, Surface)>,
     shown: Option<(Area, u8)>,
 }
 
@@ -155,15 +152,10 @@ impl Window {
             }
             (GetDpiForWindow(self.hwnd) as i32).clamp(96, 480)
         };
-        let key = Key {
-            width: bounds.width,
-            height: bounds.height,
-            dpi,
-            scale: pin.style.scale,
-        };
+        let key = Dimensions::measure(&pin.content, bounds, dpi, pin.style, reserved);
         if self.surface.as_ref().is_none_or(|(k, _)| *k != key) {
             self.shown = None;
-            let Some(surface) = Surface::draw(&pin.content, bounds, dpi, pin.style.scale) else {
+            let Some(surface) = Surface::draw(&pin.content, key) else {
                 return Visibility::Failed;
             };
             self.surface = Some((key, surface));
@@ -256,37 +248,39 @@ impl Deck {
         hidden: bool,
     ) {
         let mut reserved: Vec<_> = checklist.into_iter().collect();
-        // Newest first. Preserve user-selected sides, take no space away
-        // from the checklist, and never paint two pins on top of each other.
+        // Reserve hand-picked anchors before automatic placements. Within
+        // each group the newest pin gets the first choice of available space.
         if game.is_none() {
             store.notice = None;
         }
-        for pin in store.items.iter_mut().rev().chain(store.notice.iter_mut()) {
-            if pin.visibility == Visibility::Hidden {
-                continue;
+        for automatic in [false, true] {
+            for pin in store.items.iter_mut().rev().chain(store.notice.iter_mut()) {
+                if pin.visibility == Visibility::Hidden || pin.style.auto_game() != automatic {
+                    continue;
+                }
+                let work = game.or_else(|| {
+                    if pin.style.desktop && !hidden {
+                        desktop(pin.anchor)
+                    } else {
+                        None
+                    }
+                });
+                let Some(bounds) = work else {
+                    pin.visibility = Visibility::Waiting;
+                    continue;
+                };
+                let win = match self.0.entry(pin.id) {
+                    std::collections::hash_map::Entry::Occupied(slot) => slot.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(slot) => {
+                        let Some(window) = Window::new(bounds) else {
+                            pin.visibility = Visibility::Failed;
+                            continue;
+                        };
+                        slot.insert(window)
+                    }
+                };
+                pin.visibility = win.display(pin, bounds, &mut reserved, hidden);
             }
-            let work = game.or_else(|| {
-                if pin.style.desktop && !hidden {
-                    desktop(pin.anchor)
-                } else {
-                    None
-                }
-            });
-            let Some(bounds) = work else {
-                pin.visibility = Visibility::Waiting;
-                continue;
-            };
-            let win = match self.0.entry(pin.id) {
-                std::collections::hash_map::Entry::Occupied(slot) => slot.into_mut(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    let Some(window) = Window::new(bounds) else {
-                        pin.visibility = Visibility::Failed;
-                        continue;
-                    };
-                    slot.insert(window)
-                }
-            };
-            pin.visibility = win.display(pin, bounds, &mut reserved, hidden);
         }
         self.0.retain(|id, _| {
             store.items.iter().chain(store.notice.iter()).any(|p| {

@@ -46,7 +46,7 @@ impl Pins {
             }
         }
         if capture {
-            export(&deck, checklist)
+            export(&deck, checklist, area, "")
         }
         store
             .items
@@ -101,11 +101,12 @@ fn fixture() -> Image {
     Image::from_rgba(540, 246, rgba).unwrap()
 }
 
-fn export(deck: &Deck, checklist: Area) {
+fn export(deck: &Deck, checklist: Area, bounds: Area, label: &str) {
     let Some(path) = std::env::var_os("CAMPFIRE_PIN_EVIDENCE") else {
         return;
     };
-    let dir = std::path::PathBuf::from(path);
+    let dir = std::path::PathBuf::from(path).join(label);
+    std::fs::create_dir_all(&dir).unwrap();
     let mut positions = Vec::new();
     let describe = |a: Area| [a.x, a.y, a.width, a.height];
     for (id, window) in &deck.0 {
@@ -115,7 +116,10 @@ fn export(deck: &Deck, checklist: Area) {
         std::fs::write(dir.join(&file), image.pixels()).unwrap();
         positions.push(serde_json::json!({"rect":describe(area),"alpha":alpha,"file":file}));
     }
-    let data = serde_json::json!({"cards":positions,"reserved":describe(checklist)});
+    let data = serde_json::json!({
+        "cards":positions, "reserved":describe(checklist),
+        "width":bounds.width, "height":bounds.height
+    });
     std::fs::write(
         dir.join("hidden-native.json"),
         serde_json::to_vec(&data).unwrap(),
@@ -199,10 +203,10 @@ fn real_hwnds_always_transparent_nonactivating_and_released_on_scope_loss() {
             assert_eq!(GetActiveWindow(), before);
         }
     }
-    export(&deck, checklist);
     store.hint(SCOPE, "请重新复制装备", now).unwrap();
     deck.draw(&mut store, Some(area), Some(checklist), true);
     assert_eq!(deck.0.len(), 4);
+    export(&deck, checklist, area, "");
     deck.draw(&mut store, None, None, true);
     assert!(store.notice.is_none());
     assert!(deck.0.is_empty());
@@ -233,11 +237,202 @@ fn long_and_unicode_content_fits_even_when_dpi_changes() {
             height: 1440,
         };
         for scale in [70, 100, 160] {
-            let surface = Surface::draw(&text, area, dpi, scale).unwrap();
+            let key = Dimensions::measure(
+                &text,
+                area,
+                dpi,
+                Style {
+                    scale,
+                    ..Style::default()
+                },
+                &[],
+            );
+            let surface = Surface::draw(&text, key).unwrap();
             assert!(surface.shortened);
             assert!(surface.width <= area.width * 42 / 100);
             assert!(surface.height <= area.height * 45 / 100);
             assert_eq!(&surface.pixels()[..4], &[0, 0, 0, 0]);
+        }
+    }
+}
+
+#[test]
+fn right_side_voice_feedback_reserves_the_game_hud_across_client_sizes() {
+    let _lock = CLASS.lock().unwrap();
+    let _class = Registration::new().unwrap();
+    let mut deck = Deck::default();
+    let mut store = Store::default();
+    store.sync(SCOPE);
+    let now = Instant::now();
+    store
+        .apply(
+            SCOPE,
+            add(
+                "旧装备帮你补了什么？挑一条换下它之后最舍不得丢的属性。",
+                Style::default(),
+            ),
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    store
+        .hint(
+            SCOPE,
+            "克斯 · 待核对 2 项 · 已筛掉 1 项\n使用女王的专精之书\n拾取卡芭菈部族遗物",
+            now,
+        )
+        .unwrap();
+
+    for (width, height) in [(1280, 720), (1366, 768), (1920, 1080), (2560, 1440)] {
+        let bounds = Area {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        let checklist = Area {
+            x: 18,
+            y: height * 22 / 100,
+            width: 224,
+            height: 88,
+        };
+        deck.draw(&mut store, Some(bounds), Some(checklist), true);
+        assert_eq!(deck.0.len(), 2);
+        let top = height * 30 / 100;
+        let bottom = height * 78 / 100;
+        let text = deck.0[&store.items[0].id].shown.unwrap().0;
+        let hint = deck.0[&store.notice.as_ref().unwrap().id].shown.unwrap().0;
+        assert_eq!(text.y, height * 40 / 100);
+        assert!(!text.overlaps(hint, 8));
+        for area in [text, hint] {
+            assert!(area.y >= top && area.y + area.height <= bottom);
+            assert!(area.x > width / 2 && area.x + area.width < width);
+            assert!(!area.overlaps(checklist, 8));
+        }
+        let label = format!("voice-{width}x{height}");
+        println!("{label} text={text:?} hint={hint:?} HUD-free={top}..{bottom}");
+        export(&deck, checklist, bounds, &label);
+    }
+    store.items.clear();
+    let area = Area {
+        x: -1280,
+        y: -90,
+        width: 1120,
+        height: 690,
+    };
+    deck.draw(&mut store, Some(area), None, true);
+    let hint = deck.0[&store.notice.as_ref().unwrap().id].shown.unwrap().0;
+    assert_eq!(hint.y, area.y + area.height * 40 / 100);
+    assert!(hint.x + hint.width <= area.x + area.width);
+}
+
+#[test]
+fn screenshot_scales_proportionally_into_the_remaining_right_slot() {
+    let _lock = CLASS.lock().unwrap();
+    let _class = Registration::new().unwrap();
+    for (width, height, source_w, source_h) in [(1366, 768, 1366, 768), (1920, 1080, 1600, 900)] {
+        // The larger full-screen fixture has already passed through the
+        // workbench's 1600x900 staging limit. Neither image is a screen read.
+        let mut deck = Deck::default();
+        let mut store = Store::default();
+        store.sync(SCOPE);
+        let now = Instant::now();
+        let image = Image::from_rgba(
+            source_w,
+            source_h,
+            vec![145; (source_w * source_h * 4) as usize],
+        )
+        .unwrap();
+        let stage = Operation::Stage {
+            width: source_w,
+            height: source_h,
+        };
+        let (Reply::Staged { image }, _) =
+            store.apply(SCOPE, stage, None, Some(image), now).unwrap()
+        else {
+            panic!()
+        };
+        store
+            .apply(
+                SCOPE,
+                Operation::Show {
+                    payload: Payload::Image { image },
+                    style: Style::default(),
+                },
+                None,
+                None,
+                now,
+            )
+            .unwrap();
+        let id = store.items[0].id;
+        let bounds = Area {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        deck.draw(&mut store, Some(bounds), None, true);
+        let first = deck.0[&id].shown.unwrap().0;
+        assert_eq!(
+            first.y,
+            (height * 40 / 100).min(height * 78 / 100 - first.height)
+        );
+        // SAFETY: just this test's own hidden HWND.
+        let dpi = unsafe { GetDpiForWindow(deck.0[&id].hwnd) as i32 }.clamp(96, 480);
+        let pad = crate::pins::layout::px(4, dpi);
+        let gap = crate::pins::layout::px(8, dpi);
+        let right = Area {
+            x: width - 250,
+            y: first.y,
+            width: 235,
+            height: height * 78 / 100 - first.y - first.height * 3 / 4 - gap,
+        };
+        deck.draw(&mut store, Some(bounds), Some(right), true);
+        let reduced = deck.0[&id].shown.unwrap().0;
+        assert!(reduced.width < first.width && reduced.height < first.height);
+        assert!(!reduced.overlaps(right, 8));
+        assert!(reduced.y >= height * 30 / 100 && reduced.y + reduced.height <= height * 78 / 100);
+        let projected = (reduced.width - 2 * pad) as f64 * source_h as f64 / source_w as f64;
+        assert!((projected - (reduced.height - 2 * pad) as f64).abs() < 1.);
+        deck.draw(&mut store, Some(bounds), None, true);
+        assert_eq!(first, deck.0[&id].shown.unwrap().0);
+        println!("full-screen {width}x{height} initial={first:?}, with checklist={reduced:?}");
+    }
+}
+
+#[test]
+fn large_portrait_and_wide_images_fit_even_on_a_clipped_client_at_high_dpi() {
+    for (w, h) in [(500, 1100), (1500, 680)] {
+        let source = crate::pins::store::Content::Image(
+            Image::from_rgba(w, h, vec![80; (w * h * 4) as usize]).unwrap(),
+        );
+        for (width, height, dpi) in [
+            (940, 540, 120),
+            (1366, 768, 144),
+            (1920, 1080, 192),
+            (2560, 1440, 240),
+        ] {
+            let bounds = Area {
+                x: -width,
+                y: -120,
+                width,
+                height,
+            };
+            for scale in [70, 100, 160] {
+                let style = Style {
+                    scale,
+                    ..Style::default()
+                };
+                let key = Dimensions::measure(&source, bounds, dpi, style, &[]);
+                let surface = Surface::draw(&source, key).unwrap();
+                let place = bounds
+                    .place(surface.width, surface.height, dpi, style, &[])
+                    .unwrap();
+                assert!(place.x >= bounds.x && place.x + place.width <= 0);
+                assert!(place.y >= bounds.y + height * 30 / 100);
+                assert!(place.y + place.height <= bounds.y + height * 78 / 100);
+            }
         }
     }
 }

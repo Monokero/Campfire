@@ -73,7 +73,10 @@ type OptionsProps = { style: PinStyle; change: (value: PinStyle) => void }
 
 function Range({ style, change }: OptionsProps) {
   return <select aria-label="显示范围" value={style.desktop ? 'desktop' : 'game'}
-    onChange={(e) => change({ ...style, desktop: e.target.value === 'desktop' })}>
+    onChange={(e) => {
+      const desktop = e.target.value === 'desktop'
+      change({ ...style, desktop, y: style.automatic ? (desktop ? 28 : defaults.y) : style.y })
+    }}>
     <option value="game">仅游戏内</option>
     <option value="desktop">桌面也显示</option>
   </select>
@@ -82,7 +85,7 @@ function Range({ style, change }: OptionsProps) {
 function Adjustments({ style, change, image, text }: OptionsProps & { image?: ImageData; text?: string }) {
   const x = style.x ?? (style.side === 'left' ? 0 : 100)
   const move = (x: number, y: number) => change({
-    ...style, x: x === 0 || x === 100 ? undefined : x, side: x < 50 ? 'left' : 'right', y,
+    ...style, automatic: undefined, x: x === 0 || x === 100 ? undefined : x, side: x < 50 ? 'left' : 'right', y,
   })
   const drag = useRef({ x: 0, y: 0 })
   const sample = useRef<HTMLDivElement>(null)
@@ -138,6 +141,7 @@ function Adjustments({ style, change, image, text }: OptionsProps & { image?: Im
     ] as const).map(([key, label, min, max]) => <label key={key}>
       {label}<input aria-label={label} type="range" value={style[key] ?? x} min={min} max={max}
         onChange={(e) => key === 'x' ? move(Number(e.target.value), style.y)
+          : key === 'y' ? move(x, Number(e.target.value))
           : change({ ...style, [key]: Number(e.target.value) })} />
       <output>{style[key] ?? x}%</output>
     </label>)}

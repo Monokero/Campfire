@@ -38,6 +38,9 @@ pub enum Target {
 #[serde(deny_unknown_fields)]
 pub struct Style {
     pub side: Side,
+    /// Omitted by clients that already supply an explicit screen position.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<u8>,
     pub y: u8,
@@ -52,7 +55,8 @@ impl Default for Style {
         Self {
             side: Side::Right,
             x: None,
-            y: 28,
+            y: Self::GAME_Y,
+            automatic: true,
             scale: 100,
             opacity: 84,
             desktop: false,
@@ -62,6 +66,12 @@ impl Default for Style {
 }
 
 impl Style {
+    pub const GAME_Y: u8 = 40;
+
+    pub fn auto_game(self) -> bool {
+        self.automatic && !self.desktop && self.x.is_none() && self.y == Self::GAME_Y
+    }
+
     pub fn valid(self) -> bool {
         self.x.is_none_or(|x| x <= 100)
             && self.y <= 100

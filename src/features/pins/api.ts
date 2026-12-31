@@ -4,6 +4,7 @@ export type Side = 'left' | 'right'
 export type PinPayload = { text: string } | { image: string }
 export type PinStyle = {
   side: Side
+  automatic?: true
   x?: number
   y: number
   scale: number
@@ -29,7 +30,7 @@ export type PinCommand =
   | { type: 'delete'; id: number }
 
 export const defaults: PinStyle = {
-  side: 'right', y: 28, scale: 100, opacity: 84, desktop: false, minutes: 15,
+  side: 'right', automatic: true, y: 40, scale: 100, opacity: 84, desktop: false, minutes: 15,
 }
 
 export const looksLikeKey = (value: string) => /sk-[a-z0-9_-]{8,}/i.test(value)
@@ -42,8 +43,9 @@ export async function pinRequest(scope: string, op: PinCommand) {
   return invoke<PinState>('pins_request', { scope, op })
 }
 
-export function showPin(payload: PinPayload, side: Side = 'right', scope: string) {
-  return pinRequest(scope, { type: 'show', payload, style: { ...defaults, side } })
+export function showPin(payload: PinPayload, side: Side = 'right', scope: string, y?: number) {
+  const style = y == null ? { ...defaults, side } : { ...defaults, side, automatic: undefined, y }
+  return pinRequest(scope, { type: 'show', payload, style })
 }
 
 export function closePins(target: 'last' | 'all', scope: string) {

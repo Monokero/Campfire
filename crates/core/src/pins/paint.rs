@@ -1,6 +1,7 @@
 //! Paint only on content, scale or display changes. The surface is our own
 //! top-down, premultiplied DIB. Never copy from a physical display.
 use super::{
+    Style,
     layout::{Area, px},
     store::{Content, Image},
 };
@@ -58,8 +59,59 @@ impl Drop for Surface {
     }
 }
 
+/// Measure the natural shape before painting. A screenshot may be reduced
+/// proportionally to the largest free slot, never cropped into a short strip.
+/// This key keeps the rendered DIB stable while only its position changes.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct Dimensions {
+    width: i32,
+    height: i32,
+    dpi: i32,
+}
+
+impl Dimensions {
+    pub fn measure(
+        content: &Content,
+        bounds: Area,
+        dpi: i32,
+        style: Style,
+        reserved: &[Area],
+    ) -> Self {
+        let effective = (dpi * i32::from(style.scale) + 50) / 100;
+        let mut width = (bounds.width * 42 / 100).min(px(320, effective));
+        let mut height = (bounds.height * 45 / 100).min(px(300, effective));
+        if let Content::Image(image) = content {
+            let border = px(4, effective) * 2;
+            let fit = |width: i32, height: i32| {
+                let factor = ((width - border) as f64 / image.width as f64)
+                    .min((height - border) as f64 / image.height as f64);
+                let size = |n| ((n as f64 * factor).round() as i32).max(1) + border;
+                (size(image.width), size(image.height))
+            };
+            (width, height) = fit(width, height);
+            if style.auto_game() && !reserved.is_empty() {
+                let available = bounds
+                    .slots(width, dpi, style, reserved)
+                    .map(|slot| slot.height)
+                    .max()
+                    .unwrap_or(0);
+                // Below half the chosen size it is more useful to suggest a
+                // side change in the manager than to silently lose legibility.
+                if available < height && available > border && available * 2 >= height {
+                    (width, height) = fit(width, available);
+                }
+            }
+        }
+        Self {
+            width,
+            height,
+            dpi: effective,
+        }
+    }
+}
+
 impl Surface {
-    pub fn draw(content: &Content, bounds: Area, dpi: i32, scale: u8) -> Option<Self> {
+    pub fn draw(content: &Content, key: Dimensions) -> Option<Self> {
         // SAFETY: a null argument creates a memory DC, not a screen DC.
         let dc = unsafe { CreateCompatibleDC(ptr::null_mut()) };
         if dc.is_null() {
@@ -74,10 +126,14 @@ impl Surface {
             height: 0,
             shortened: false,
         };
-        let effective = (dpi * i32::from(scale) + 50) / 100;
-        let width = (bounds.width * 42 / 100).min(px(320, effective));
-        let height = (bounds.height * 45 / 100).min(px(300, effective));
-        if width < px(104, effective) || height < px(54, effective) {
+        let Dimensions {
+            width,
+            height,
+            dpi: effective,
+        } = key;
+        if matches!(content, Content::Text(_))
+            && (width < px(104, effective) || height < px(54, effective))
+        {
             return None;
         }
         match content {
@@ -236,11 +292,9 @@ impl Surface {
         let pad = px(4, dpi);
         let w = image.width as i32;
         let h = image.height as i32;
-        let factor =
-            ((width - 2 * pad) as f64 / w as f64).min((height - 2 * pad) as f64 / h as f64);
-        let tw = ((w as f64 * factor).round() as i32).max(1);
-        let th = ((h as f64 * factor).round() as i32).max(1);
-        self.allocate(tw + 2 * pad, th + 2 * pad)?;
+        let tw = width - 2 * pad;
+        let th = height - 2 * pad;
+        self.allocate(width, height)?;
         // SAFETY: the validated byte count is exactly w * h * 4, top-down.
         unsafe {
             SetStretchBltMode(self.dc, HALFTONE);
