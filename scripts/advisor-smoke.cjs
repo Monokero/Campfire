@@ -70,7 +70,7 @@ const shot=async(name)=>{
   await page.mouse.move(1,1)
   const overflow=await page.locator('dialog,.advisor,.adv-scroll').evaluateAll(nodes=>nodes.filter(n=>n.clientWidth>0&&n.scrollWidth>n.clientWidth+1).map(n=>n.className))
   assert.deepEqual(overflow,[])
-  await page.screenshot({path:path.join(dir,name+'.png')})
+  await page.screenshot({path:path.join(dir,name+'.png'),animations:'disabled'})
 }
 const click=async label=>page.getByRole('button',{name:label,exact:true}).click()
 const text=val=>page.getByText(val,{exact:true}).first().waitFor()

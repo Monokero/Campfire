@@ -8,6 +8,7 @@ import { decodePin } from '../pins/image'
 import { Comparison, emptyDeck, remove, selectedCard, type Deck } from './Comparison'
 import { defaults, describe, equipment, localized, question, summary, type Card } from './equipment'
 import { Picture } from './Picture'
+import { stageAdvisorRows, type Material as AdvisorMaterial } from '../advisor/api'
 import {
   errorText, lifetime, noItem, pastePayload, request, snipFallback, snipTip,
   type Payload, type Signal, type Status,
@@ -18,6 +19,7 @@ export type { Signal as PerceptionSignal } from './api'
 export { request as perceptionRequest } from './api'
 
 type Handlers = {
+  onAdvisor?: (ticket: AdvisorMaterial) => void
   scope: string
   signal?: Signal | null
   onDraft: (text: string) => void
@@ -71,7 +73,7 @@ export function PerceptionPanel(props: Props) {
 
 type Photo = { image: ImageData; until: number }
 
-function Review({ scope, signal, visible = true, payload, consumed, onSeen, onDraft, onSelection, hasDraft, close }: Props) {
+function Review({ scope, signal, visible = true, payload, consumed, onSeen, onDraft, onSelection, hasDraft, close, onAdvisor }: Props) {
   const [status, sync] = useState<Status>()
   const [deck, setDeck] = useState<Deck>(emptyDeck)
   const [photo, setPhoto] = useState<Photo>()
@@ -320,12 +322,26 @@ function Review({ scope, signal, visible = true, payload, consumed, onSeen, onDr
   }
 
   if (!visible) return null
+  const advisor = onAdvisor && ((material: AdvisorMaterial) => {
+    if (material.until <= Date.now()) return
+    close()
+    onAdvisor(material)
+  })
   return <Dialog title="截图与装备" icon={<Scan />} close={close}
     headerAction={(photo || hasCards) && <IconButton label="清空全部材料" onClick={clear}><Trash2 /></IconButton>}>
     <div className="perception" ref={panel} tabIndex={-1}>
-      {picture && <Picture key={picture.until} image={picture.image} until={picture.until} scope={scope} report={report} fail={fail} />}
+      {picture && <Picture key={picture.until} image={picture.image} until={picture.until} scope={scope} report={report} fail={fail} advisor={advisor} />}
       {shown && <Comparison key={candidate?.id} {...{ deck, change, discard, hasDraft, busy, select, pin }}
         selected={rows} asking={ask} />}
+      {shown && advisor && rows.length>0 && <button type="button" disabled={busy} onClick={async()=>{
+        const before=version.current
+        wait(true)
+        try {
+          const ticket=await stageAdvisorRows(scope,deck.worn,candidate,rows)
+          if (before===version.current && panel.current) advisor(ticket)
+        } catch(e) { if (before===version.current) fail(errorText(e)) }
+        finally{if (before===version.current) wait(false)}
+      }}>用所选属性问顾问</button>}
       {!picture && !shown && <div className="perception-empty">
         <ClipboardPaste size={28} />
         <strong><kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴一件装备或一张截图</strong>

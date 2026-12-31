@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(windows)]
+pub mod advisor;
 mod deepseek;
 mod engine;
 mod journal;
@@ -34,6 +36,8 @@ enum Incoming {
     Input(campfire_protocol::voice_input::VoiceRequest),
     #[cfg(windows)]
     Perception(campfire_protocol::perception::PerceptionRequest),
+    #[cfg(windows)]
+    Advisor(campfire_protocol::advisor::Request),
 }
 
 fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
@@ -59,6 +63,10 @@ fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
     if let Ok(req) = serde_json::from_str::<campfire_protocol::perception::PerceptionRequest>(&buf)
     {
         return (req.token == token).then_some(Incoming::Perception(req));
+    }
+    #[cfg(windows)]
+    if let Ok(req) = serde_json::from_str::<campfire_protocol::advisor::Request>(&buf) {
+        return (req.token == token).then_some(Incoming::Advisor(req));
     }
     None
 }
@@ -112,6 +120,8 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     let perception = perception::Controller::new(live);
     #[cfg(windows)]
+    let mut advisor = advisor::Controller::new(&dir);
+    #[cfg(windows)]
     let mut microphone = voice_input::Controller::new(live);
     #[cfg(windows)]
     let mut voice_target = overlay::Target::new(mode);
@@ -164,6 +174,9 @@ fn serve(inherit: bool) -> io::Result<()> {
         {
             let scope = engine.scene_scope();
             perception.sync(&scope);
+            let was_enabled = engine.cloud.enabled;
+            advisor.sync(&scope, None, &mut engine.cloud, &mut engine.ledger);
+            engine.cloud_guard(was_enabled);
             if let Some(pins) = &pins {
                 pins.sync(&scope);
                 if hint_epoch != engine.map_epoch() {
@@ -214,6 +227,33 @@ fn serve(inherit: bool) -> io::Result<()> {
                 client.set_nonblocking(false)?;
                 let request = receive(&client, &endpoint.token);
                 #[cfg(windows)]
+                if let Some(Incoming::Advisor(req)) = request {
+                    use campfire_protocol::advisor::Op;
+                    let was_enabled = engine.cloud.enabled;
+                    if matches!(
+                        req.advisor,
+                        Op::Confirm { .. } | Op::Preference { .. } | Op::OpenSource { .. }
+                    ) {
+                        let now = offset + start.elapsed().as_millis() as u64;
+                        if watcher.poll(&mut engine, now, true) {
+                            speaker.stop()
+                        }
+                        advisor.sync(
+                            &engine.scene_scope(),
+                            None,
+                            &mut engine.cloud,
+                            &mut engine.ledger,
+                        );
+                    }
+                    let result =
+                        advisor.handle(req, &mut client, &mut engine.cloud, &mut engine.ledger);
+                    engine.cloud_guard(was_enabled);
+                    let mut line = serde_json::to_vec(&result)?;
+                    line.push(b'\n');
+                    let _ = client.write_all(&line);
+                    continue;
+                }
+                #[cfg(windows)]
                 if let Some(Incoming::Input(req)) = request {
                     let result = microphone.request(&req.scope, req.voice);
                     let mut line = serde_json::to_vec(&result)?;
@@ -223,6 +263,15 @@ fn serve(inherit: bool) -> io::Result<()> {
                 }
                 #[cfg(windows)]
                 if let Some(Incoming::Perception(req)) = request {
+                    if matches!(
+                        req.perception,
+                        campfire_protocol::perception::Control::Clear
+                            | campfire_protocol::perception::Control::Shortcut { enabled: false }
+                            | campfire_protocol::perception::Control::Quick { enabled: false }
+                    ) && req.scope == engine.scene_scope()
+                    {
+                        advisor.clear(&mut engine.ledger)
+                    }
                     let result = perception.request(&req.scope, req.perception);
                     let mut line = serde_json::to_vec(&result)?;
                     line.push(b'\n');
@@ -261,6 +310,17 @@ fn serve(inherit: bool) -> io::Result<()> {
                         action = Action::Voice(false);
                     }
                     let stop = matches!(action, Action::Stop);
+                    #[cfg(windows)]
+                    if matches!(
+                        action,
+                        Action::ClearContext
+                            | Action::Model(_)
+                            | Action::ModelAuto(_)
+                            | Action::Deepseek(_)
+                            | Action::Stop
+                    ) {
+                        advisor.clear(&mut engine.ledger);
+                    }
                     let mut snapshot = engine.update_ms(action, now);
                     #[cfg(windows)]
                     if let Some(chat) = &mut snapshot.chat {

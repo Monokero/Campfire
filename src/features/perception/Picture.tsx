@@ -3,6 +3,7 @@ import { Crop, Pin, RotateCcw } from 'lucide-react'
 import { IconButton } from '../../Controls'
 import { showPin, stageImage } from '../pins/api'
 import { errorText } from './api'
+import { stageAdvisorCrop, type Material as AdvisorMaterial } from '../advisor/api'
 
 type Point = { x: number; y: number }
 type Bounds = Point & { width: number; height: number }
@@ -10,7 +11,8 @@ const bounds = (a: Point, b: Point): Bounds => ({
   x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y),
 })
 
-export function Picture({ image, scope, until, report, fail }: {
+export function Picture({ image, scope, until, report, fail, advisor }: {
+  advisor?: (material: AdvisorMaterial) => void
   image: ImageData; scope: string; until: number
   report: (text: string) => void; fail: (text: string) => void
 }) {
@@ -89,6 +91,17 @@ export function Picture({ image, scope, until, report, fail }: {
         <Pin />{crop ? '贴出选区' : '贴出整张'}
       </button>
     </div>
-    <small>拖动可重新框选。仅在本机查看，图片不会发给模型。</small>
+    {advisor && crop && (crop.width<image.width || crop.height<image.height) && <button
+      type="button" disabled={busy||!!drag} onClick={async()=>{
+        if (!alive.current || !canvas.current || Date.now()>=until) return
+        setBusy(true)
+        try {
+          const pixels=canvas.current.getContext('2d')!.getImageData(crop.x,crop.y,crop.width,crop.height)
+          const material=await stageAdvisorCrop(scope,pixels,until)
+          if(alive.current) advisor(material)
+        }catch(e){if(alive.current) fail(errorText(e))}
+        finally {if(alive.current)setBusy(false)}
+      }}>用裁图问顾问</button>}
+    <small>拖动框选需要分析的区域。查看和贴出只在本机，顾问需另行预览确认。</small>
   </div>
 }

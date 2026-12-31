@@ -15,7 +15,10 @@ use usage::{Answer, Outcome, Tokens};
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 
-fn write_json(file: &std::path::Path, data: &impl serde::Serialize) -> std::io::Result<()> {
+pub(crate) fn write_json(
+    file: &std::path::Path,
+    data: &impl serde::Serialize,
+) -> std::io::Result<()> {
     let tmp = file.with_extension("json.tmp");
     let result =
         std::fs::write(&tmp, serde_json::to_vec(data)?).and_then(|()| std::fs::rename(&tmp, file));

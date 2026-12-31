@@ -44,12 +44,25 @@ impl Request {
         }
     }
     pub fn start(key: String, payload: Option<String>) -> Result<Self, &'static str> {
+        Self::send(key, payload, false)
+    }
+    pub(super) fn send(
+        key: String,
+        payload: Option<String>,
+        search: bool,
+    ) -> Result<Self, &'static str> {
         if !credential::valid(&key) {
             return Err("format");
         }
         let (base, protocol) = destination(&key)?;
         let test = payload.is_none();
-        let endpoint = if test { "/models" } else { "/chat/completions" };
+        let endpoint = if test {
+            "/models"
+        } else if search {
+            "/v1/tools/search"
+        } else {
+            "/chat/completions"
+        };
         let seconds = if test { 10 } else { 30 };
         let mut cfg = format!("header = \"Authorization: Bearer {key}\"\n");
         if let Some(data) = payload {
@@ -121,7 +134,11 @@ impl Request {
                     && output.take(MAX + 1).read_to_end(&mut bytes).is_ok()
                     && bytes.len() <= MAX as usize
                 {
-                    parse(&bytes, &key, test)
+                    if search {
+                        search_response(&bytes, &key)
+                    } else {
+                        parse(&bytes, &key, test)
+                    }
                 } else {
                     Reply::failed("offline")
                 };
@@ -207,21 +224,45 @@ fn parse(bytes: &[u8], key: &str, test: bool) -> Reply {
         partial,
     }
 }
+
+// Search is a separate API billed by non-empty results, not by chat usage.
+fn search_response(bytes: &[u8], key: &str) -> Reply {
+    let mut parts = bytes.rsplitn(2, |&b| b == b'\n');
+    let status = parts.next().unwrap_or_default();
+    if let Err(code) = check_status(status) {
+        return Reply::failed(code);
+    }
+    let Some(raw) = parts.next().and_then(|b| std::str::from_utf8(b).ok()) else {
+        return Reply::failed("unknown");
+    };
+    if raw.contains(key) {
+        return Reply::failed("unknown");
+    }
+    Reply {
+        result: Ok(raw.to_owned()),
+        tokens: None,
+        partial: false,
+    }
+}
+
+fn check_status(code: &[u8]) -> Result<(), &'static str> {
+    match code {
+        b"200" => Ok(()),
+        b"401" | b"403" => Err("invalid"),
+        b"402" => Err("balance"),
+        b"429" => Err("rate_limit"),
+        b"000" => Err("offline"),
+        [b'3', _, _] => Err("blocked"),
+        _ => Err("failed"),
+    }
+}
 fn content(
     reply: &serde_json::Value,
     code: &[u8],
     key: &str,
     test: bool,
 ) -> Result<String, &'static str> {
-    match code {
-        b"200" => {}
-        b"401" | b"403" => return Err("invalid"),
-        b"402" => return Err("balance"),
-        b"429" => return Err("rate_limit"),
-        b"000" => return Err("offline"),
-        [b'3', _, _] => return Err("blocked"),
-        _ => return Err("failed"),
-    }
+    check_status(code)?;
     if test {
         return reply["data"]
             .as_array()
