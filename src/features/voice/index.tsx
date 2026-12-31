@@ -185,7 +185,7 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
         <p>仅在游戏前台用默认麦克风。本地识别，不保存或上传录音。切出暂停，关工作台后仍在托盘运行。</p>
         <details><summary>唤醒和常用说法</summary>
           <p>连着说「{label}，看看装备」「{label}，贴到右边」「{label}，收起刚才那张」或「{label}，这张图还有什么没做」。</p>
-          <p>没有装备时，在「截图与装备」开启快捷交付，Ctrl+C 复制后 8 秒内按 Alt+Q。勾选三条属性后可说「{label}，把这三条属性留下」。</p>
+          <p>在「截图与装备」开启本局快速交付，Ctrl+C 复制后 8 秒内按 Alt+Q。先查看本件三条属性或手动勾选三条，再说「{label}，把这三条属性留下」。</p>
           <p>「{label}，帮我记一下，回城换戒指」会留便签草稿。单独唤醒后 7 秒内说的下一句也只留草稿。</p>
           <p>外放或邻座可能误唤醒，同屋建议选不同唤醒词。可随时从托盘关闭语音输入。</p>
         </details>

@@ -1,8 +1,26 @@
 # 篝火 Campfire
 
-Windows x64 桌面预览版 0.5.0-preview.12。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
+Windows x64 桌面预览版 0.5.0-preview.13。第一款游戏适配器是《流放之路：降临》国服。工作台和核心进程分离，支持本地只读日志感知、手动报点和离线引导。设计与后续计划见 [方案](docs/design.md)，体验步骤见 [试用说明](docs/START.txt)。
 
 **[下载 Windows x64 正式版](https://github.com/Monokero/Campfire/releases/latest/download/Campfire-windows-x64.zip)** · [更新记录](https://github.com/Monokero/Campfire/releases) · [地图手册](docs/poe2-act1-2.md)
+
+## 不切出游戏时能做什么
+
+**看刚复制的装备**　先点聊天框左下角的「截图与装备」，在「游戏快捷键」中开启本局快速交付。在游戏中指向装备按 **Ctrl+C**，松开后 8 秒内按 **Alt+Q** 确认这一件。未开启或已超过时限，Alt+Q 用于打开系统截图工具。可以直接在聊天框粘贴装备或图片，先在本机预览。截图需要自己框选再粘贴。详见[截图与装备](docs/perception.md)。
+
+**把攻略贴在旁边**　选中一段回答，点旁边的图钉。也能从「设置与工具 → 图文贴屏」粘贴文字或图片、调整位置和大小。默认贴在游戏右侧，鼠标可穿透，15 分钟后移除。原有地图清单仍可以点击。切换对话、档案或新开一局会清掉贴条。
+
+**用语音操作**　点输入框右下角的麦克风。首次需单独安装[离线语音包](crates/core/src/voice_input/VOICE.md)，选唤醒词，再点「开启语音输入」。默认只留可编辑草稿。另勾选「允许直接贴屏和查看装备」后，连着说下面的短句就能直接用。
+
+| 说法 | 本机动作 |
+|---|---|
+| 篝火，看看装备 | 短暂展示刚交付的装备，没交付时给出操作方法 |
+| 篝火，把这三条属性留下 | 贴出手选三条。没有手选时，只能用刚才明确查看并完整显示的同件三条 |
+| 篝火，这张图还有什么没做 | 按本档当前地图核对待办，信息不足时提示核实 |
+| 篝火，贴到右边 | 贴出最近一条可用的回答 |
+| 篝火，把刚才那个收起来 | 隐藏最近展开的贴条 |
+
+请在游戏前台使用。切出游戏暂停收音，关工作台后仍可由托盘关闭语音。语音不会自动读取剪贴板、发送问题、截图或改进度。口述便签需确认。邻座交谈或音响外放可能误唤醒，同屋可选不同唤醒词。材料在本机最多暂存 120 秒，切档或换对话即清除。明确贴出或放进草稿的内容单独管理。点发送后，草稿按所选模型设置处理。
 
 ## 快速查价
 
@@ -146,6 +164,22 @@ pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 
 ### 其他检查
 
+**贴屏、主动交付和语音。** 构建后用 Windows PowerShell 在项目根目录执行。最后两项语音回放需要 Microsoft Kangkang 中文语音和上述已核验语音包的本机副本，放在 `.tools/voice/voice-pack`。合成录音只用于测试，不打开麦克风、不操作游戏。贴屏证据来自隐藏窗口自己的像素，配合模拟背景检查排布。
+
+```powershell
+node --test scripts/perception-rules.test.mjs
+node scripts/perception-workbench.cjs target/release
+node scripts/local-tools-smoke.cjs target/release
+node scripts/voice-smoke.cjs target/release
+node scripts/voice-revise.cjs
+$env:CAMPFIRE_PIN_EVIDENCE = [IO.Path]::GetFullPath('.tools/pin-evidence')
+cargo test --release --offline --locked -p campfire-core pins::
+powershell.exe -NoProfile -File scripts/voice-fixtures.ps1
+cargo test --release --offline --locked -p campfire-core listen_synthetic -- --ignored --nocapture
+cargo test --release --offline --locked -p campfire-core offline_voice_to_native_window -- --ignored --nocapture
+node scripts/pins-smoke.cjs target/release $env:CAMPFIRE_PIN_EVIDENCE
+```
+
 `node scripts/model-settings-smoke.cjs target/release` 在隔离目录验证自动启用、密钥切换及最近七天的用量界面。`node scripts/model-usage-smoke.cjs target/release` 使用本机模拟服务验证计数、重启恢复和问答隔离。两项测试都不需要真实密钥。
 
 `node scripts/context-workbench.cjs target/release` 在隔离工作台复现蛇毒地窟回城提醒和追问，检查连续对话的授权、清空、密钥替换和键盘操作。使用本机模拟服务，不会连接外部模型。
@@ -165,7 +199,7 @@ pwsh -NoProfile -File scripts/overlay-smoke.ps1 -Bin target/release -AllMaps
 - 本机 TCP 仅绑定 127.0.0.1，系统分配临时端口。每次启动生成连接令牌，文件与单实例锁位于当前用户 LocalAppData 下的 Campfire/v1。对话与近期事件列表只存在内存，勾选另存本机。令牌文件不应共享。独立测试用 CAMPFIRE_DATA_DIR 隔离。
 - 启动桌面后，命令行使用 `campfire-core.exe --status` 查看快照，用 `--send` 加 JSON 操作报点。状态会在没有任何窗口和请求时继续推进。
 - 一次跟踪一个角色、一条自定义约定、一项通用手动奖励和多项地图进度。新约定替换旧约定。按「切换区域」清零同区死亡；单纯回城再进图沿用原区域。重复点击同秒死亡会合并。按「新一局」清空局内信息，保留语音、静音和模型设置。仅展示最近 60 条各类记录。
-- 默认使用本地引导。对话输入区的「模型设置」可切换以下两种自由问答方式。报点、提醒和进度判定仍由本机处理。未集成语音输入、截图、PoB 或交易服务。
+- 默认使用本地引导。对话输入区的「模型设置」可切换以下两种自由问答方式。报点、提醒和进度判定仍由本机处理。当前没有自动识图、PoB 或自动交易。
   - **[Ollama](https://docs.ollama.com/api/chat)** 需要本机运行纯本地模型。发送本模型最近至多 6 条问答消息、游戏名和同区阵亡次数至本机 11434 端口，超时 45 秒。请勿将端口转发至外部。
   - **DeepSeek Flash** 使用自己的 [API Key](https://platform.deepseek.com/api_keys)，按 [官方标准](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) 计费。「测试连接」只查询模型列表，不保存输入的密钥，也不检查余额。启用后，默认单轮自由提问发送当次输入、游戏名、已确认的预置地图名（未知时省略）和近 8 分钟同区阵亡次数。请勿在问题中粘贴个人信息。30 秒超时或请求失败将切回本地引导。
   - **连续对话** 会额外附带最近一条相关攻略提示及其奖励资料、开启后最近至多 3 轮成功问答与当时的地图名。可以接上开启前刚出现的公开攻略提示，不追溯玩家之前的问答。不自动附带私人回城约定、角色档案或日志。只有发起自由问答才发送，附加内容会增加用量。连续 10 分钟无互动、切换角色或模型、关闭连续对话、换密钥、开新一局或完全退出时清空上下文。清空仅影响后续提问，不能撤回已发出的问题。
