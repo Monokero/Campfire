@@ -17,6 +17,7 @@ import { ProfilePicker } from './ProfilePicker'
 import { VoiceInput } from './features/voice'
 import './theme.css'
 import './shell.css'
+import { usePerception } from './features/perception'
 import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
 import { PinAction, PinsPanel } from './features/pins'
@@ -218,6 +219,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
     return () => clearTimeout(timer)
   }, [feedback])
   useEffect(() => { tell('') }, [s.sensing.area, s.sensing.loading, scope])
+  const inspect = usePerception({ scope, signal: s.perception, onDraft: draft, hasDraft: !!input.trim() })
   const [blockedKey, blockKey] = useState(false)
   const [ideas, setIdeas] = useState(false)
   useEffect(() => { setInput(''); external.current = false; blockKey(false); setIdeas(false) }, [scope])
@@ -272,7 +274,10 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
         <div className="entry">
           <textarea
             ref={field}
-            onPaste={() => { external.current = true }}
+            onPaste={event => {
+              if (event.clipboardData) inspect.paste(event)
+              if (!event.defaultPrevented) external.current = true
+            }}
             onDrop={() => { external.current = true }}
             rows={2}
             value={input}
@@ -297,6 +302,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
           />
           <div className="row">
             <div className="buttons">
+              {inspect.button}
               <div className="presets" ref={presets}>
                 <IconButton label="常用提问" aria-expanded={ideas} onClick={() => setIdeas(!ideas)}><CircleHelp /></IconButton>
                 {ideas && (
@@ -322,7 +328,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
             <div className="buttons">
               <VoiceInput key={scope} scope={scope} muted={s.muted} draftBusy={!!input.trim()}
                 onDraft={draft} onIntent={action => {
-                  if (action.type === 'look') return
+                  if (action.type === 'look') return inspect.open()
                   send({ op: 'local', action, scope })
                 }} />
               <IconButton className="primary" disabled={!input.trim() || s.thinking} onClick={ask} label="发送"><ArrowUp /></IconButton>
@@ -340,6 +346,7 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
           <button className="text-button" onClick={() => send('answer')}>直接说</button>
         </>}
       </div>
+      {inspect.panel}
     </main>
   )
 }

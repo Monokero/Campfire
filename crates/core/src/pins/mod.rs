@@ -19,7 +19,7 @@ use std::{
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, SyncSender},
     },
@@ -37,6 +37,7 @@ fn nonce() -> Result<String, &'static str> {
 #[derive(Clone)]
 struct Shared {
     store: Arc<Mutex<Store>>,
+    rendered: Arc<Condvar>,
     wake: SyncSender<()>,
     stopped: Arc<AtomicBool>,
 }
@@ -108,6 +109,7 @@ impl Pins {
         let (wake, rx) = mpsc::sync_channel(1);
         let shared = Shared {
             wake,
+            rendered: Arc::new(Condvar::new()),
             store: Arc::new(Mutex::new(Store::default())),
             stopped: Arc::new(AtomicBool::new(false)),
         };
@@ -181,6 +183,35 @@ impl Pins {
         {
             self.shared.notify();
         }
+    }
+
+    // Unlike an ordinary toast, explicit equipment review needs a display
+    // receipt before its three values can be reused by a later voice action.
+    pub fn review(&self, scope: &str, text: &str) -> bool {
+        let Ok(mut store) = self.shared.store.lock() else {
+            return false;
+        };
+        if store.hint(scope, text, Instant::now()).is_err() {
+            return false;
+        }
+        let Some(id) = store.notice.as_ref().map(|p| p.id) else {
+            return false;
+        };
+        self.shared.notify();
+        let result =
+            self.shared
+                .rendered
+                .wait_timeout_while(store, Duration::from_millis(180), |s| {
+                    s.notice
+                        .as_ref()
+                        .is_some_and(|p| p.id == id && p.visibility == wire::Visibility::Waiting)
+                });
+        result.is_ok_and(|(s, _)| {
+            s.current(scope)
+                && s.notice.as_ref().is_some_and(|p| {
+                    p.id == id && p.visibility == wire::Visibility::Visible && !p.shortened
+                })
+        })
     }
 
     pub fn show_text(&self, scope: &str, text: &str, side: Side) -> Result<(), &'static str> {

@@ -1398,6 +1398,7 @@ impl<A: Adapter> Engine<A> {
         let (decision, reason, waiting) = self.decision(t);
         Snapshot {
             chat: Some(self.chat_state(find)),
+            perception: None,
             overlay: None,
             update: String::new(),
             campaign: self.journal.snapshot(t),

@@ -27,7 +27,7 @@ use windows_sys::Win32::{
 const WAIT: Duration = Duration::from_secs(8);
 const UNICODE_TEXT: u32 = 13;
 
-fn pid(hwnd: HWND) -> u32 {
+pub(crate) fn pid(hwnd: HWND) -> u32 {
     let mut id = 0;
     if !hwnd.is_null() {
         // SAFETY: borrowed HWND, valid out parameter. A disappeared window returns zero.
@@ -75,7 +75,7 @@ impl Ticket {
 
 // Reject non-item text at the native boundary, before passing it to the WebView.
 // The second-stage parser still validates the entire item and each numeric field.
-fn looks_like_item(text: &str) -> bool {
+pub(crate) fn looks_like_item(text: &str) -> bool {
     let mut lines = text.trim_start_matches('\u{feff}').lines();
     let header = |s: &str| {
         s.split_once([':', '：'])
@@ -98,7 +98,7 @@ fn looks_like_item(text: &str) -> bool {
         })
 }
 
-fn read_once(game: HWND, process: u32, sequence: u32) -> Option<String> {
+pub(crate) fn read_once(game: HWND, process: u32, sequence: u32) -> Option<String> {
     // SAFETY: read CF_UNICODETEXT only from this game's new clipboard allocation.
     // Bound by GlobalSize & a cap, require a terminator, unlock and close on every path.
     unsafe {
@@ -156,7 +156,7 @@ fn send(child: &mut Option<Child>, update: PriceUpdate) -> io::Result<()> {
     pipe.write_all(&message)
 }
 
-fn pressed(key: u16) -> bool {
+pub(crate) fn pressed(key: u16) -> bool {
     // SAFETY: only the current high bit, never the system-wide transition history.
     unsafe { GetAsyncKeyState(key.into()) < 0 }
 }
@@ -177,13 +177,13 @@ fn trigger(
         && shift == (mode == Shortcut::Shift)
 }
 
-pub fn start() {
+pub fn start(perception: crate::perception::Watcher) {
     let _ = thread::Builder::new()
         .name("campfire-price".into())
-        .spawn(watch);
+        .spawn(move || watch(perception));
 }
 
-fn watch() {
+fn watch(mut perception: crate::perception::Watcher) {
     let mut last = (ptr::null_mut(), 0);
     let mut game = false;
     let mut key = Shortcut::Off;
@@ -193,11 +193,13 @@ fn watch() {
     let mut hidden = false;
     let mut pending: Option<Ticket> = None;
     loop {
-        thread::sleep(Duration::from_millis(if game && key != Shortcut::Off {
-            14
-        } else {
-            85
-        }));
+        thread::sleep(Duration::from_millis(
+            if game && (key != Shortcut::Off || perception.active()) {
+                14
+            } else {
+                85
+            },
+        ));
         // SAFETY: all HWNDs are only borrowed for the foreground check.
         let hwnd = unsafe { GetForegroundWindow() };
         let id = pid(hwnd);
@@ -244,12 +246,18 @@ fn watch() {
             popup = None;
             pending = None;
         }
-        if !game || key == Shortcut::Off {
+        if !game {
+            perception.blur();
             continue;
         }
         if unsafe { IsIconic(hwnd) } != 0 {
+            perception.blur();
             pending = None;
             popup = None;
+            continue;
+        }
+        if key == Shortcut::Off {
+            perception.poll(hwnd, id, false);
             continue;
         }
         let now = pressed(VK_D);
@@ -263,6 +271,9 @@ fn watch() {
                 pressed(VK_MENU) || pressed(VK_LWIN) || pressed(VK_RWIN),
             );
         down = now;
+        // The price window owns the entire Ctrl+D copy gesture, including
+        // the tick on which it consumes the clipboard or times out.
+        perception.poll(hwnd, id, fire || pending.is_some());
         if fire && unsafe { GetForegroundWindow() } == hwnd && crate::overlay::is_game(id) {
             // Capture metadata BEFORE starting the WebView. No content read here.
             source = last;

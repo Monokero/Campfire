@@ -1,9 +1,11 @@
 //! Exercise actual offline recognition, the opt-in gate, controller, game
-//! queries and hidden Win32 renderer. Only microphone and foreground are fake.
+//! queries and hidden Win32 renderer. Only the source material, microphone
+//! and game foreground are simulated. No workbench or clipboard is needed.
 use super::*;
 use crate::{
     engine::{Engine, Signal},
     overlay::Mode,
+    perception,
     pins::{Pins, Side},
     poe2::Poe2,
     voice_input::{gate, replay},
@@ -16,6 +18,7 @@ fn utterance(
     fixture: &str,
     engine: &Engine<Poe2>,
     pins: &Pins,
+    handoff: &perception::Controller,
 ) -> bool {
     let clock = Instant::now();
     let mut frames = vec![0; 4800];
@@ -31,7 +34,7 @@ fn utterance(
             chunk = frames.next();
         }
         controller.tick(&engine.scene_scope(), true, false, |intent| {
-            let result = engine.local_tool(intent, Some(pins), 5000, true);
+            let result = engine.local_tool(intent, Some(pins), handoff, 5000, true);
             routed = result.is_ok();
             routed
         });
@@ -73,6 +76,8 @@ fn offline_voice_to_native_window() {
     assert_eq!(engine.checklist_summary(3000).0, "ready");
     let scope = engine.scene_scope();
     pins.sync(&scope);
+    let items = perception::Controller::new(false);
+    items.sync(&scope);
     let mut c = Controller::new(true);
     c.scope = scope.clone();
     let worker = Worker::start(replay::root().join("voice-pack"), Wake::Campfire).unwrap();
@@ -89,12 +94,12 @@ fn offline_voice_to_native_window() {
     c.device = Some(mic::Device::standin());
     c.commands = true;
     c.phase = Phase::Waiting;
-    assert!(utterance(&mut c, "shortpin", &engine, &pins));
+    assert!(utterance(&mut c, "shortpin", &engine, &pins, &items));
     let one = pins.replay_frame(false);
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].0, Side::Right);
     assert_eq!(one[0].1, *answer);
-    assert!(utterance(&mut c, "todo", &engine, &pins));
+    assert!(utterance(&mut c, "todo", &engine, &pins, &items));
     let two = pins.replay_frame(true);
     assert_eq!(two.len(), 2);
     assert!(
@@ -110,9 +115,83 @@ fn offline_voice_to_native_window() {
     assert_ne!(engine.map_epoch(), old);
     pins.dismiss_hint();
     assert_eq!(pins.replay_frame(false), one);
-    assert!(utterance(&mut c, "close", &engine, &pins));
+    assert!(utterance(&mut c, "close", &engine, &pins, &items));
     assert!(pins.replay_frame(false).is_empty());
-    assert!(!utterance(&mut c, "continuous", &engine, &pins));
+    let mut speak = |fixture| assert!(utterance(&mut c, fixture, &engine, &pins, &items));
+    speak("item");
+    assert!(pins.replay_frame(false)[0].1.contains("Alt+Q"));
+    let sample = "稀有度: 稀有\n测试靴\n铁靴\n--------\n护甲: 145\n移动速度提高 30%\n火焰抗性 +37 (36-40)%\n+90 最大生命";
+    let expected = "已收到「测试靴」\n移动速度提高 30%\n最大生命 90\n火焰抗性 37%";
+    assert!(items.synthetic_handoff(&scope, sample));
+    pins.hint(&scope, &items.take_hint(&scope).unwrap())
+        .unwrap();
+    speak("three");
+    pins.dismiss_hint();
+    assert!(
+        pins.replay_frame(false).is_empty(),
+        "receipt is not a review"
+    );
+    speak("item");
+    let toast = pins.replay_capture(Some("voice-item"));
+    assert_eq!(toast, vec![(Side::Right, expected.into())]);
+    speak("three");
+    pins.dismiss_hint();
+    assert_eq!(pins.replay_capture(Some("voice-kept")), toast);
+    speak("hide");
+    assert!(pins.replay_frame(false).is_empty());
+
+    let select = |rows| {
+        items.request(
+            &scope,
+            campfire_protocol::perception::Control::Select {
+                leases: vec![items.signal().unwrap().id],
+                rows,
+            },
+        )
+    };
+    select(vec!["护甲 145".into()]);
+    speak("three");
+    pins.dismiss_hint();
+    assert!(
+        pins.replay_frame(false).is_empty(),
+        "no filling partial choices"
+    );
+    let rows = vec![
+        "护甲 145".into(),
+        "最大生命 90".into(),
+        "火焰抗性 37%".into(),
+    ];
+    select(rows.clone());
+    speak("three");
+    pins.dismiss_hint();
+    assert_eq!(
+        pins.replay_frame(false),
+        vec![(Side::Right, rows.join("\n"))]
+    );
+    speak("hide");
+    assert!(items.synthetic_handoff(&scope, sample));
+    speak("item");
+    items.expire_handoff(&scope);
+    speak("item");
+    assert!(pins.replay_frame(false)[0].1.contains("已过期"));
+    speak("three");
+    pins.dismiss_hint();
+    assert!(pins.replay_frame(false).is_empty(), "expired handoff");
+    assert!(items.synthetic_handoff(&scope, sample));
+    speak("item");
+    items.sync("1:2:3:4");
+    items.sync(&scope);
+    speak("three");
+    pins.dismiss_hint();
+    assert!(
+        pins.replay_frame(false).is_empty(),
+        "scope left and reentered"
+    );
+    let after = engine.update(Action::State, 8);
+    assert_eq!(after.history.len(), baseline.history.len());
+    assert_eq!(after.campaign.marks, baseline.campaign.marks);
+    assert!(engine.speech.is_none() && !after.thinking);
+    assert!(!utterance(&mut c, "continuous", &engine, &pins, &items));
     assert!(c.request(&scope, Control::Review).draft.is_some());
     assert!(c.device.is_none() && pins.replay_frame(false).is_empty());
     c.stop();

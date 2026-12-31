@@ -6,6 +6,8 @@ mod model;
 #[cfg(windows)]
 mod overlay;
 #[cfg(windows)]
+pub mod perception;
+#[cfg(windows)]
 pub mod pins;
 mod poe2;
 #[cfg(windows)]
@@ -30,6 +32,8 @@ enum Incoming {
     Game(Action),
     #[cfg(windows)]
     Input(campfire_protocol::voice_input::VoiceRequest),
+    #[cfg(windows)]
+    Perception(campfire_protocol::perception::PerceptionRequest),
 }
 
 fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
@@ -50,6 +54,11 @@ fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
     #[cfg(windows)]
     if let Ok(req) = serde_json::from_str::<campfire_protocol::voice_input::VoiceRequest>(&buf) {
         return (req.token == token).then_some(Incoming::Input(req));
+    }
+    #[cfg(windows)]
+    if let Ok(req) = serde_json::from_str::<campfire_protocol::perception::PerceptionRequest>(&buf)
+    {
+        return (req.token == token).then_some(Incoming::Perception(req));
     }
     None
 }
@@ -99,16 +108,18 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     let mode = overlay::Mode::detect();
     #[cfg(windows)]
-    let mut microphone = voice_input::Controller::new(
-        mode == overlay::Mode::Game && std::env::var_os("CAMPFIRE_DATA_DIR").is_none(),
-    );
+    let live = mode == overlay::Mode::Game && std::env::var_os("CAMPFIRE_DATA_DIR").is_none();
+    #[cfg(windows)]
+    let perception = perception::Controller::new(live);
+    #[cfg(windows)]
+    let mut microphone = voice_input::Controller::new(live);
     #[cfg(windows)]
     let mut voice_target = overlay::Target::new(mode);
     #[cfg(windows)]
     let mut hint_epoch = engine.map_epoch();
     #[cfg(windows)]
-    if mode == overlay::Mode::Game && std::env::var_os("CAMPFIRE_DATA_DIR").is_none() {
-        price_key::start();
+    if live {
+        price_key::start(perception.watcher());
     }
     #[cfg(windows)]
     let pins = pins::Pins::start(mode, &dir);
@@ -152,11 +163,15 @@ fn serve(inherit: bool) -> io::Result<()> {
         #[cfg(windows)]
         {
             let scope = engine.scene_scope();
+            perception.sync(&scope);
             if let Some(pins) = &pins {
                 pins.sync(&scope);
                 if hint_epoch != engine.map_epoch() {
                     hint_epoch = engine.map_epoch();
                     pins.dismiss_hint();
+                }
+                if let Some(line) = perception.take_hint(&scope) {
+                    let _ = pins.hint(&scope, &line);
                 }
             }
             let game =
@@ -170,8 +185,15 @@ fn serve(inherit: bool) -> io::Result<()> {
                 {
                     return false;
                 }
-                hint_epoch = engine.map_epoch();
-                engine.local_tool(intent, pins.as_ref(), now, true).is_ok()
+                if hint_epoch != engine.map_epoch() {
+                    hint_epoch = engine.map_epoch();
+                    if let Some(pins) = &pins {
+                        pins.dismiss_hint();
+                    }
+                }
+                engine
+                    .local_tool(intent, pins.as_ref(), &perception, now, true)
+                    .is_ok()
             });
         }
         #[cfg(windows)]
@@ -199,6 +221,14 @@ fn serve(inherit: bool) -> io::Result<()> {
                     let _ = client.write_all(&line);
                     continue;
                 }
+                #[cfg(windows)]
+                if let Some(Incoming::Perception(req)) = request {
+                    let result = perception.request(&req.scope, req.perception);
+                    let mut line = serde_json::to_vec(&result)?;
+                    line.push(b'\n');
+                    let _ = client.write_all(&line);
+                    continue;
+                }
                 if let Some(Incoming::Game(mut action)) = request {
                     let now = offset + start.elapsed().as_millis() as u64;
                     if let Action::Watch(on) = action {
@@ -209,7 +239,7 @@ fn serve(inherit: bool) -> io::Result<()> {
                         speaker.stop();
                     }
                     #[cfg(windows)]
-                    let feedback = engine.manual_tool(&mut action, pins.as_ref(), now);
+                    let feedback = engine.manual_tool(&mut action, pins.as_ref(), &perception, now);
                     #[cfg(windows)]
                     if controls.handle(&mut action) {
                         engine.journal.configure_checklist(controls.priorities());
@@ -235,6 +265,11 @@ fn serve(inherit: bool) -> io::Result<()> {
                     #[cfg(windows)]
                     if let Some(chat) = &mut snapshot.chat {
                         chat.feedback = feedback;
+                    }
+                    #[cfg(windows)]
+                    {
+                        perception.sync(&engine.scene_scope());
+                        snapshot.perception = perception.signal();
                     }
                     #[cfg(windows)]
                     if let Some(pins) = &pins {

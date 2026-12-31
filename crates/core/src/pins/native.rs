@@ -337,6 +337,7 @@ pub(super) fn run(mode: Mode, owner: Shared, rx: Receiver<()>, ready: SyncSender
         );
         let wait = store.next_wait(Instant::now());
         drop(store);
+        owner.rendered.notify_all();
         match wait {
             Some(time) if matches!(rx.recv_timeout(time), Err(RecvTimeoutError::Disconnected)) => {
                 break;

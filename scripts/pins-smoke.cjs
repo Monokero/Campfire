@@ -356,6 +356,8 @@ async function run() {
   console.log('PASS: selected file, invalid SVG rejection, synthetic plain paste, reset and stale-scope rejection')
   await button('关闭图文贴屏').click()
   await composite(page)
+  await composite(page, 'voice-item')
+  await composite(page, 'voice-kept')
   for (const label of ['voice-1280x720','voice-1366x768','voice-1920x1080','voice-2560x1440']) {
     await composite(page, label)
   }

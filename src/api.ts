@@ -72,6 +72,7 @@ export type PriorityPrefs = { recommended: boolean; optional: boolean; explorati
 export type Character = { name: string; class: string; level: number }
 export type Session = {
   chat?: { active: number; revision: number; empty: boolean; results?: ChatHit[]; feedback?: string } | null
+  perception?: import('./features/perception').PerceptionSignal | null
   deepseek?: {
     enabled: boolean
     saved: boolean

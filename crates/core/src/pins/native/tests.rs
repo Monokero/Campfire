@@ -12,6 +12,10 @@ impl Pins {
     // The isolated speech replay drives a real hidden panel, never the desktop.
     // Inspect and export only our synthetic test items, using the real renderer.
     pub(crate) fn replay_frame(&self, capture: bool) -> Vec<(Side, String)> {
+        self.replay_capture(capture.then_some(""))
+    }
+
+    pub(crate) fn replay_capture(&self, capture: Option<&str>) -> Vec<(Side, String)> {
         let mut store = self.shared.store.lock().unwrap();
         let mut deck = Deck::default();
         let area = Area {
@@ -45,8 +49,8 @@ impl Pins {
                 );
             }
         }
-        if capture {
-            export(&deck, checklist, area, "")
+        if let Some(label) = capture {
+            export(&deck, checklist, area, label)
         }
         store
             .items

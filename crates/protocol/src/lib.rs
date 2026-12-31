@@ -4,6 +4,7 @@ pub mod credential;
 #[cfg(windows)]
 pub mod desktop;
 pub mod model;
+pub mod perception;
 pub mod pins;
 pub mod pricing;
 pub mod voice_input;
@@ -203,6 +204,8 @@ pub struct OverlayInfo {
 pub struct Snapshot {
     #[serde(default)]
     pub chat: Option<chat::State>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perception: Option<perception::Signal>,
     // Clients attached to an older, still-running daemon can suggest restarting
     // that daemon without ever sending it a command it does not understand.
     #[serde(default)]

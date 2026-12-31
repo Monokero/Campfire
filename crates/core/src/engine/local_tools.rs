@@ -1,7 +1,7 @@
 //! Explicit desktop actions. Neither the model prompt nor the transcript
 //! contains tool arguments, selected item data or transient map answers.
 use super::{Adapter, Engine, chats};
-use crate::{pins, voice_input};
+use crate::{perception, pins, voice_input};
 use campfire_protocol::{
     Action,
     chat::Operation,
@@ -19,6 +19,7 @@ impl<A: Adapter> Engine<A> {
         &self,
         action: &mut Action,
         pins: Option<&pins::Pins>,
+        perception: &perception::Controller,
         now: u64,
     ) -> Option<String> {
         let Action::Chat(cmd) = action else {
@@ -52,7 +53,7 @@ impl<A: Adapter> Engine<A> {
         };
         *action = Action::State;
         Some(
-            self.local_tool(intent, pins, now, false)
+            self.local_tool(intent, pins, perception, now, false)
                 .unwrap_or_else(str::to_owned),
         )
     }
@@ -61,6 +62,7 @@ impl<A: Adapter> Engine<A> {
         &self,
         intent: LocalAction,
         pins: Option<&pins::Pins>,
+        perception: &perception::Controller,
         now: u64,
         hands_free: bool,
     ) -> Result<String, &'static str> {
@@ -74,15 +76,39 @@ impl<A: Adapter> Engine<A> {
         };
         match intent {
             LocalAction::MapTodo {} => brief(self.map_todo(now)),
-            LocalAction::ReadItem {} => brief(
-                "还没有已交付的装备。请在「截图与装备」开启快捷交付，Ctrl+C 复制后按 Alt+Q。"
-                    .into(),
-            ),
+            LocalAction::ReadItem {} => {
+                let Some(text) = perception.item_hint(&scope) else {
+                    return brief(perception.handoff_help(&scope).into());
+                };
+                if !hands_free {
+                    return Ok(text);
+                }
+                let panel = board()?;
+                // A queued hint can fail to draw or be shortened. Only a real,
+                // fully rendered review may authorize "keep those three".
+                if perception.review_item(&scope, |text| panel.review(&scope, text)) {
+                    Ok("已展示本件装备。".into())
+                } else {
+                    brief("无法完整显示，请打开「截图与装备」查看。".into())
+                }
+            }
             LocalAction::Pin { side, count } => {
-                if count.is_some() {
-                    return brief(
-                        "请先查看当前装备，或在「截图与装备」中勾选要留下的三条属性。".into(),
-                    );
+                if let Some(count) = count {
+                    if count != 3 {
+                        return Err("请只选择三条属性。");
+                    }
+                    let Some(text) = perception
+                        .selected_attrs(&scope, count)
+                        .or_else(|| perception.displayed_attrs(&scope, count))
+                    else {
+                        return brief(
+                            "请先查看当前装备，或在「截图与装备」中勾选要留下的三条属性。".into(),
+                        );
+                    };
+                    let panel = board()?;
+                    panel.show_text(&scope, &text, pins::Side::Right)?;
+                    panel.dismiss_hint();
+                    return Ok("已贴三条装备属性，回到游戏可见。".into());
                 }
                 // The reply is data only. Never parse a message, model output or
                 // a private return-to-town note as another command.
