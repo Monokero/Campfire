@@ -6,6 +6,8 @@ use crate::model::{
 use campfire_protocol::{Action, Entry, Sensing, Snapshot};
 use campfire_protocol::{credential::Operation, model::Startup};
 mod chats;
+#[cfg(windows)]
+mod local_tools;
 
 /// Normalized evidence from an adapter. Historical signals may update labels but never arm timers.
 pub enum Signal {
@@ -91,6 +93,7 @@ const MAX_HISTORY: usize = 60;
 #[cfg(windows)]
 #[derive(Default)]
 struct FieldNotices {
+    epoch: u64,
     pending: Option<(u64, &'static str, &'static str)>,
     shown: std::collections::HashMap<&'static str, u64>,
 }
@@ -170,6 +173,10 @@ impl<A: Adapter> Engine<A> {
     }
 
     pub fn revoke_recovery(&mut self) {
+        #[cfg(windows)]
+        {
+            self.notices.epoch = self.notices.epoch.wrapping_add(1);
+        }
         if self.recovery.take().is_some() {
             self.sensing.restored = false;
             self.journal.invalidate_checklist();

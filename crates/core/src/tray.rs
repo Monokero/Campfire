@@ -144,6 +144,7 @@ fn run(
     let show = MenuItem::new(title, !demo, None);
     let toggle = MenuItem::new(labels(muted).0, true, None);
     let fold_pins = MenuItem::new("收起全部贴条", pins.is_some(), None);
+    let microphone = MenuItem::new("关闭语音输入", !demo, None);
     let exit = MenuItem::new(
         if demo {
             "结束清单演示"
@@ -155,13 +156,12 @@ fn run(
     );
     let menu = if demo {
         Menu::with_items(&[&show, &PredefinedMenuItem::separator(), &exit])?
-    } else if pins.is_none() {
-        Menu::with_items(&[&show, &toggle, &PredefinedMenuItem::separator(), &exit])?
     } else {
         Menu::with_items(&[
             &show,
             &toggle,
             &fold_pins,
+            &microphone,
             &PredefinedMenuItem::separator(),
             &exit,
         ])?
@@ -232,6 +232,9 @@ fn run(
                 }
             } else if !demo && event.id() == toggle.id() {
                 let _ = invoke(if muted { Action::Unmute } else { Action::Mute });
+            } else if !demo && event.id() == microphone.id() {
+                use campfire_protocol::voice_input::{self, Control};
+                let _ = voice_input::invoke(String::new(), Control::Stop);
             } else if event.id() == exit.id() && invoke(Action::Stop).is_ok() {
                 desktop::close_all();
                 return Ok(());

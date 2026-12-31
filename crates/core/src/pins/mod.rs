@@ -170,6 +170,19 @@ impl Pins {
         Ok(())
     }
 
+    // A short answer belongs to the current map, not the next encounter.
+    // Explicit notes and pictures keep their own lifetime.
+    pub fn dismiss_hint(&self) {
+        if self
+            .shared
+            .store
+            .lock()
+            .is_ok_and(|mut s| s.notice.take().is_some())
+        {
+            self.shared.notify();
+        }
+    }
+
     pub fn show_text(&self, scope: &str, text: &str, side: Side) -> Result<(), &'static str> {
         self.show(scope, Payload::Text { text: text.into() }, side)
     }

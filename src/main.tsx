@@ -14,6 +14,7 @@ import { OverlayPanel } from './OverlayPanel'
 import { ModelSettings } from './ModelSettings'
 import { ChatHistory, Messages } from './Conversations'
 import { ProfilePicker } from './ProfilePicker'
+import { VoiceInput } from './features/voice'
 import './theme.css'
 import './shell.css'
 import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
@@ -21,7 +22,7 @@ import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 import { PinAction, PinsPanel } from './features/pins'
 
 type Modal = 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
-type Send = (type: Action, value?: string) => void
+type Send = (type: Action | ChatCommand, value?: string) => void
 const locations = { town: '回到城镇', field: '野外探索', unknown: '等你报点' }
 const sources = {
   watching: '日志监听中',
@@ -199,9 +200,27 @@ function Status({ s, open }: {s: Session; open: Expand}) {
 
 function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
   const [input, setInput] = useState('')
+  const [feedback, tell] = useState('')
+  const external = useRef(false)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const scope = sceneScope(s)
+  const draft = (text: string) => {
+    external.current = true
+    setInput(old => old.trim() ? old : text)
+    requestAnimationFrame(() => field.current?.focus())
+  }
+  useEffect(() => {
+    if (s.chat?.feedback) tell(s.chat.feedback)
+  }, [s.chat])
+  useEffect(() => {
+    if (!feedback) return
+    const timer = setTimeout(() => tell(''), 5000)
+    return () => clearTimeout(timer)
+  }, [feedback])
+  useEffect(() => { tell('') }, [s.sensing.area, s.sensing.loading, scope])
   const [blockedKey, blockKey] = useState(false)
   const [ideas, setIdeas] = useState(false)
-  useEffect(() => { setInput(''); blockKey(false); setIdeas(false) }, [s.campaign.revision, s.chat?.revision])
+  useEffect(() => { setInput(''); external.current = false; blockKey(false); setIdeas(false) }, [scope])
   const presets = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!ideas) return
@@ -225,7 +244,9 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
   }, [ideas])
   const ask = () => {
     if (input.trim() && !s.thinking) {
-      send('say', input.trim())
+      if (s.chat && !external.current) send({ op: 'typed', scope, text: input.trim() })
+      else send('say', input.trim())
+      external.current = false
       setInput('')
     }
   }
@@ -242,19 +263,24 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
   return (
     <main className={fresh ? 'welcome' : 'ongoing'}>
       {fresh && <div className="welcome-camp" aria-hidden="true"><Scenery town={s.location === 'town'} /></div>}
-      {fresh && <h1>我在，慢慢说。</h1>}
+      {fresh && (feedback ? <div className="tool-reply" role="status">{feedback}</div> : <h1>我在，慢慢说。</h1>)}
       <Status s={s} open={open} />
       {!fresh && <Messages key={s.chat?.revision} s={s} />}
       <div className="composer">
+        {!fresh && feedback && <div className="tool-reply" role="status">{feedback}</div>}
         {blockedKey && <p role="alert">已拦截疑似密钥。请只在「模型设置」的密钥框中填写。</p>}
         <div className="entry">
           <textarea
+            ref={field}
+            onPaste={() => { external.current = true }}
+            onDrop={() => { external.current = true }}
             rows={2}
             value={input}
             maxLength={320}
             aria-label="和篝火说话"
             onChange={(e) => {
               const blocked = /sk-[a-z0-9_-]{8,}/i.test(e.target.value)
+              if (blocked || !e.target.value) external.current = false
               blockKey(blocked)
               setInput(blocked ? '' : e.target.value)
             }}
@@ -294,6 +320,11 @@ function Conversation({ s, send, open }: PaneProps & { open: Expand }) {
               )}
             </div>
             <div className="buttons">
+              <VoiceInput key={scope} scope={scope} muted={s.muted} draftBusy={!!input.trim()}
+                onDraft={draft} onIntent={action => {
+                  if (action.type === 'look' || action.type === 'read_item') return
+                  send({ op: 'local', action, scope })
+                }} />
               <IconButton className="primary" disabled={!input.trim() || s.thinking} onClick={ask} label="发送"><ArrowUp /></IconButton>
             </div>
           </div>

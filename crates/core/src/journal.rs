@@ -429,6 +429,7 @@ impl Journal {
             next: self.candidate(t).unwrap_or_default().to_owned(),
         }
     }
+
     fn line(&self, key: &str, step: u8) -> Option<CoachLine> {
         let (area, r) = self.item(key)?;
         let msg = match step {

@@ -59,12 +59,19 @@ export type ChatCommand =
   | { op: 'new' | 'hint' | 'more' | 'answer' }
   | { op: 'open'; id: number }
   | { op: 'say' | 'find'; text: string }
+  | { op: 'typed'; scope: string; text: string }
+  | { op: 'local'; scope: string; action: LocalIntent }
+export type LocalIntent =
+  | { type: 'map_todo' | 'read_item' }
+  | { type: 'pin'; side?: 'left' | 'right'; count?: 1 | 2 | 3 }
+  | { type: 'hide_pins'; target: 'last' | 'all' }
+  | { type: 'memo'; text: string }
 export const chat = (revision: number, operation: ChatCommand) =>
   invoke<Session>('dispatch', { action: { type: 'chat', value: { revision, operation } } })
 export type PriorityPrefs = { recommended: boolean; optional: boolean; exploration: boolean }
 export type Character = { name: string; class: string; level: number }
 export type Session = {
-  chat?: { active: number; revision: number; empty: boolean; results?: ChatHit[] } | null
+  chat?: { active: number; revision: number; empty: boolean; results?: ChatHit[]; feedback?: string } | null
   deepseek?: {
     enabled: boolean
     saved: boolean

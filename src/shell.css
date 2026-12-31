@@ -236,3 +236,27 @@ main .composer textarea {
   .panel-dialog:has(.overlay-choices) .overlay-choices > * { min-height: 29px; }
   .overlay-levels { gap: 5px; }
 }
+.composer:has(.tool-reply) { position: relative; }
+.composer .tool-reply {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.welcome:has(.tool-reply) .welcome-camp { width: min(250px, 44vh); }
+.welcome > .tool-reply { margin-block: 0 8px; }
+.tool-reply {
+  width: max-content;
+  max-width: 96%;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  white-space: pre-line;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  padding: 10px 16px;
+  line-height: 1.5;
+  border-radius: 10px;
+  box-shadow: 0 3px 18px #0004;
+  z-index: 2;
+}

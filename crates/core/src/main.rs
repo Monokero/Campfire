@@ -15,6 +15,8 @@ mod tray;
 #[cfg(windows)]
 mod update;
 mod voice;
+#[cfg(windows)]
+mod voice_input;
 use campfire_protocol::{Action, Endpoint, Request, directory, invoke};
 use engine::Engine;
 use std::{
@@ -24,7 +26,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn receive(stream: &TcpStream, token: &str) -> Option<Action> {
+enum Incoming {
+    Game(Action),
+    #[cfg(windows)]
+    Input(campfire_protocol::voice_input::VoiceRequest),
+}
+
+fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
     stream
         .set_read_timeout(Some(Duration::from_millis(400)))
         .ok()?;
@@ -36,8 +44,14 @@ fn receive(stream: &TcpStream, token: &str) -> Option<Action> {
     if !buf.ends_with('\n') {
         return None;
     }
-    let req: Request = serde_json::from_str(&buf).ok()?;
-    (req.token == token).then_some(req.action)
+    if let Ok(req) = serde_json::from_str::<Request>(&buf) {
+        return (req.token == token).then_some(Incoming::Game(req.action));
+    }
+    #[cfg(windows)]
+    if let Ok(req) = serde_json::from_str::<campfire_protocol::voice_input::VoiceRequest>(&buf) {
+        return (req.token == token).then_some(Incoming::Input(req));
+    }
+    None
 }
 
 fn serve(inherit: bool) -> io::Result<()> {
@@ -85,6 +99,14 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     let mode = overlay::Mode::detect();
     #[cfg(windows)]
+    let mut microphone = voice_input::Controller::new(
+        mode == overlay::Mode::Game && std::env::var_os("CAMPFIRE_DATA_DIR").is_none(),
+    );
+    #[cfg(windows)]
+    let mut voice_target = overlay::Target::new(mode);
+    #[cfg(windows)]
+    let mut hint_epoch = engine.map_epoch();
+    #[cfg(windows)]
     if mode == overlay::Mode::Game && std::env::var_os("CAMPFIRE_DATA_DIR").is_none() {
         price_key::start();
     }
@@ -128,8 +150,29 @@ fn serve(inherit: bool) -> io::Result<()> {
             speaker.stop();
         }
         #[cfg(windows)]
-        if let Some(pins) = &pins {
-            pins.sync(&engine.scene_scope());
+        {
+            let scope = engine.scene_scope();
+            if let Some(pins) = &pins {
+                pins.sync(&scope);
+                if hint_epoch != engine.map_epoch() {
+                    hint_epoch = engine.map_epoch();
+                    pins.dismiss_hint();
+                }
+            }
+            let game =
+                microphone.wants_game() && voice_target.bounds(engine.recovered_client()).is_some();
+            microphone.tick(&scope, game, engine.muted(), |intent| {
+                if watcher.poll(&mut engine, now, true) {
+                    speaker.stop()
+                }
+                if engine.scene_scope() != scope
+                    || voice_target.bounds(engine.recovered_client()).is_none()
+                {
+                    return false;
+                }
+                hint_epoch = engine.map_epoch();
+                engine.local_tool(intent, pins.as_ref(), now, true).is_ok()
+            });
         }
         #[cfg(windows)]
         if let Some(panel) = panel.as_ref() {
@@ -147,7 +190,26 @@ fn serve(inherit: bool) -> io::Result<()> {
         match listener.accept() {
             Ok((mut client, _)) => {
                 client.set_nonblocking(false)?;
-                if let Some(mut action) = receive(&client, &endpoint.token) {
+                let request = receive(&client, &endpoint.token);
+                #[cfg(windows)]
+                if let Some(Incoming::Input(req)) = request {
+                    let result = microphone.request(&req.scope, req.voice);
+                    let mut line = serde_json::to_vec(&result)?;
+                    line.push(b'\n');
+                    let _ = client.write_all(&line);
+                    continue;
+                }
+                if let Some(Incoming::Game(mut action)) = request {
+                    let now = offset + start.elapsed().as_millis() as u64;
+                    if let Action::Watch(on) = action {
+                        watcher.enable(on)
+                    }
+                    let force = !matches!(action, Action::State) || engine.alert_due(now);
+                    if watcher.poll(&mut engine, now, force) {
+                        speaker.stop();
+                    }
+                    #[cfg(windows)]
+                    let feedback = engine.manual_tool(&mut action, pins.as_ref(), now);
                     #[cfg(windows)]
                     if controls.handle(&mut action) {
                         engine.journal.configure_checklist(controls.priorities());
@@ -169,18 +231,18 @@ fn serve(inherit: bool) -> io::Result<()> {
                         action = Action::Voice(false);
                     }
                     let stop = matches!(action, Action::Stop);
-                    let now = offset + start.elapsed().as_millis() as u64;
-                    if let Action::Watch(on) = action {
-                        watcher.enable(on)
-                    }
-                    let force = !matches!(action, Action::State) || engine.alert_due(now);
-                    if watcher.poll(&mut engine, now, force) {
-                        speaker.stop();
-                    }
                     let mut snapshot = engine.update_ms(action, now);
+                    #[cfg(windows)]
+                    if let Some(chat) = &mut snapshot.chat {
+                        chat.feedback = feedback;
+                    }
                     #[cfg(windows)]
                     if let Some(pins) = &pins {
                         pins.sync(&engine.scene_scope());
+                    }
+                    #[cfg(windows)]
+                    if stop || engine.muted() {
+                        microphone.stop();
                     }
                     #[cfg(windows)]
                     snapshot.update.clone_from(&updates.status);

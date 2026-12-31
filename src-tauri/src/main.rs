@@ -6,6 +6,7 @@ mod install;
 mod pins;
 mod price_window;
 mod prices;
+mod voice;
 
 fn connect() -> Result<Snapshot, String> {
     if let Ok(snapshot) = invoke(Action::State) {
@@ -46,7 +47,14 @@ async fn attach() -> Result<Snapshot, String> {
 }
 
 #[tauri::command]
-async fn dispatch(action: Action, app: tauri::AppHandle) -> Result<Snapshot, String> {
+async fn dispatch(
+    action: Action,
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Snapshot, String> {
+    if window.label() != "main" {
+        return Err("请在主工作台操作。".into());
+    }
     let stop = matches!(action, Action::Stop);
     let snapshot = tauri::async_runtime::spawn_blocking(move || invoke(action))
         .await
@@ -132,6 +140,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            voice::voice_control,
             attach,
             dispatch,
             reference,

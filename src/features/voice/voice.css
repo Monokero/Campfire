@@ -1,0 +1,31 @@
+.voice-launch.waiting,.voice-launch.listening { color:var(--green) }
+.voice-launch.ready,.voice-launch.error { color:var(--warm);background:var(--glow) }
+.voice-panel { display:grid;gap:14px;min-width:0 }
+.voice-phase { display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:8px;background:var(--surface) }
+.voice-phase>svg { color:var(--faint);width:22px;flex:none }
+.voice-phase.waiting>svg,.voice-phase.listening>svg { color:var(--green) }
+.voice-phase.ready>svg,.voice-phase.error>svg { color:var(--warm) }
+.voice-options,.voice-check { display:flex;align-items:center;gap:10px }
+.voice-options { justify-content:space-between }
+.voice-options [aria-pressed=true] { color:var(--light);border-color:var(--warm);background:var(--glow);opacity:1 }
+.voice-panel .buttons { flex-wrap:wrap }
+.voice-panel .voice-check input { width:16px;height:16px;accent-color:var(--warm);padding:0;margin:0 }
+.voice-panel .voice-check { margin-bottom:6px }
+.voice-review { display:grid;gap:8px }
+.voice-panel .voice-review textarea { width:100%;color:var(--text);background:var(--base);padding:10px 12px;line-height:1.65;resize:vertical;min-height:84px;border:1px solid var(--line);border-radius:7px }
+.voice-panel .voice-review textarea:focus { border-color:var(--warm) }
+.voice-pack { border-top:1px solid var(--line);padding-top:12px }
+.voice-panel details { font-size:13px;color:var(--muted) }
+.voice-pack details { margin:7px 0 10px }
+.voice-panel summary { cursor:pointer }
+.voice-panel details p { margin-top:5px }
+.panel-dialog:has(.voice-panel) { max-width:calc(100vw - 20px);max-height:calc(100dvh - 20px);overflow:hidden }
+.panel-dialog:has(.voice-panel)>.dialog-content { max-height:calc(100dvh - 24px);grid-template-rows:auto minmax(0,1fr) }
+.voice-panel { overflow-y:auto;overscroll-behavior:contain }
+.voice-panel .voice-controls { background:var(--panel);position:sticky;bottom:0;margin:0;padding:6px 0 }
+@media(max-height:560px) {
+  .panel-dialog:has(.voice-panel)>.dialog-content { padding:10px 14px 8px;gap:6px }
+  .voice-panel { gap:9px;padding-right:5px }
+  .voice-phase { padding:6px 10px }
+  .voice-panel p { line-height:1.45 }
+}

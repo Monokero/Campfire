@@ -98,6 +98,7 @@ impl Threads {
 impl<A: Adapter> Engine<A> {
     pub(super) fn chat_state(&self, search: Option<String>) -> State {
         State {
+            feedback: None,
             revision: self.threads.revision,
             active: self.threads.active,
             empty: empty(&self.history),
@@ -130,6 +131,9 @@ impl<A: Adapter> Engine<A> {
         }
         let target = match cmd.operation {
             Operation::Say { text } => return (Action::Say(text), None),
+            // The daemon must have routed these already. Never let a local
+            // operation fall back to a model if there is no desktop router.
+            Operation::Typed { .. } | Operation::Local { .. } => return (Action::State, None),
             Operation::Hint => return (Action::Hint, None),
             Operation::More => return (Action::More, None),
             Operation::Answer => return (Action::Answer, None),

@@ -6,6 +6,7 @@ pub mod desktop;
 pub mod model;
 pub mod pins;
 pub mod pricing;
+pub mod voice_input;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,

@@ -164,6 +164,14 @@ impl Journal {
         self.save.auto_switch && !self.identity.confirmed && !self.name().is_empty()
     }
 
+    #[cfg(windows)]
+    pub fn verified_character(&self) -> bool {
+        self.identity.confirmed
+            && !self.save_error
+            && !self.name().is_empty()
+            && !self.identity.peers.contains(self.name())
+    }
+
     // A recovered field belongs to a single, already bound slot. Manual
     // reassignment, deletion or a new login cannot activate that field.
     pub fn recovery_slot(&self) -> Option<u16> {

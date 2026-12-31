@@ -2,11 +2,66 @@
 //! records our own DIB bytes and geometry; never reads a user display.
 use super::*;
 use crate::pins::{
-    Operation, Payload, Reply, Side, Style,
-    store::Image,
+    Operation, Payload, Pins, Reply, Side, Style,
+    store::{Content, Image},
     tests::{CLASS, SCOPE, add},
 };
 use windows_sys::Win32::{Foundation::RECT, UI::Input::KeyboardAndMouse::GetActiveWindow};
+
+impl Pins {
+    // The isolated speech replay drives a real hidden panel, never the desktop.
+    // Inspect and export only our synthetic test items, using the real renderer.
+    pub(crate) fn replay_frame(&self, capture: bool) -> Vec<(Side, String)> {
+        let mut store = self.shared.store.lock().unwrap();
+        let mut deck = Deck::default();
+        let area = Area {
+            x: 0,
+            y: 0,
+            width: 1366,
+            height: 768,
+        };
+        let checklist = Area {
+            x: 18,
+            y: 167,
+            width: 224,
+            height: 88,
+        };
+        deck.draw(&mut store, Some(area), Some(checklist), true);
+        let mut occupied = vec![checklist];
+        for window in deck.0.values() {
+            let (place, _) = window.shown.unwrap();
+            assert!(occupied.iter().all(|p| !place.overlaps(*p, 8)));
+            occupied.push(place);
+            // SAFETY: send only to isolated HWNDs owned by this thread.
+            unsafe {
+                assert_eq!(IsWindowVisible(window.hwnd), 0);
+                assert_eq!(
+                    SendMessageW(window.hwnd, WM_NCHITTEST, 0, 0),
+                    HTTRANSPARENT as isize
+                );
+                assert_eq!(
+                    SendMessageW(window.hwnd, WM_MOUSEACTIVATE, 0, 0),
+                    MA_NOACTIVATE as isize
+                );
+            }
+        }
+        if capture {
+            export(&deck, checklist)
+        }
+        store
+            .items
+            .iter()
+            .chain(store.notice.iter())
+            .filter(|p| deck.0.contains_key(&p.id))
+            .map(|p| {
+                let Content::Text(text) = &p.content else {
+                    panic!("expected a text pin")
+                };
+                (p.style.side, text.clone())
+            })
+            .collect()
+    }
+}
 
 fn fixture() -> Image {
     // A small original route diagram to verify aspect ratio and red/blue order.

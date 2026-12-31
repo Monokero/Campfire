@@ -12,9 +12,25 @@ pub struct Command {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
     New,
-    Open { id: u32 },
-    Find { text: String },
-    Say { text: String },
+    Open {
+        id: u32,
+    },
+    Find {
+        text: String,
+    },
+    Say {
+        text: String,
+    },
+    // Only hand-entered prompts are eligible for the local action grammar.
+    // Pasted text, edited voice drafts and external material use Say instead.
+    Typed {
+        scope: String,
+        text: String,
+    },
+    Local {
+        scope: String,
+        action: crate::voice_input::LocalAction,
+    },
     Hint,
     More,
     Answer,
@@ -27,6 +43,8 @@ pub struct State {
     pub empty: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub results: Option<Vec<Hit>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

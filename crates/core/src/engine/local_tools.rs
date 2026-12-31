@@ -1,0 +1,158 @@
+//! Explicit desktop actions. Neither the model prompt nor the transcript
+//! contains tool arguments, selected item data or transient map answers.
+use super::{Adapter, Engine, chats};
+use crate::{pins, voice_input};
+use campfire_protocol::{
+    Action,
+    chat::Operation,
+    voice_input::{LocalAction, Side, Target},
+};
+
+impl<A: Adapter> Engine<A> {
+    pub fn map_epoch(&self) -> u64 {
+        self.notices.epoch
+    }
+
+    // Consume a keyboard action or a reviewed local suggestion once. Only
+    // ordinary, non-command typed questions may proceed to the chat engine.
+    pub fn manual_tool(
+        &self,
+        action: &mut Action,
+        pins: Option<&pins::Pins>,
+        now: u64,
+    ) -> Option<String> {
+        let Action::Chat(cmd) = action else {
+            return None;
+        };
+        let scope = match &cmd.operation {
+            Operation::Typed { scope, .. } | Operation::Local { scope, .. } => scope,
+            _ => return None,
+        };
+        if cmd.revision != self.threads.revision || *scope != self.scene_scope() {
+            *action = Action::State;
+            return None;
+        }
+        let intent = match &mut cmd.operation {
+            Operation::Typed { text, .. } => {
+                let Some(intent) = voice_input::command(text.trim().trim_end_matches(['?', '？']))
+                else {
+                    cmd.operation = Operation::Say {
+                        text: std::mem::take(text),
+                    };
+                    return None;
+                };
+                intent
+            }
+            Operation::Local { action, .. } => action.clone(),
+            _ => unreachable!(),
+        };
+        *action = Action::State;
+        Some(
+            self.local_tool(intent, pins, now, false)
+                .unwrap_or_else(str::to_owned),
+        )
+    }
+
+    pub fn local_tool(
+        &self,
+        intent: LocalAction,
+        pins: Option<&pins::Pins>,
+        now: u64,
+        hands_free: bool,
+    ) -> Result<String, &'static str> {
+        let scope = self.scene_scope();
+        let board = || pins.ok_or("贴屏暂不可用，请在篝火工作台查看。");
+        let brief = |text: String| {
+            if hands_free {
+                board()?.hint(&scope, &text)?;
+            }
+            Ok(text)
+        };
+        match intent {
+            LocalAction::MapTodo {} => brief(self.map_todo(now)),
+            LocalAction::Pin { side, count } => {
+                if count.is_some() {
+                    return Err("请先明确勾选要留下的属性。");
+                }
+                // The reply is data only. Never parse a message, model output or
+                // a private return-to-town note as another command.
+                let latest = self
+                    .history
+                    .last()
+                    .filter(|line| {
+                        matches!(line.kind.as_str(), "evidence" | "coach")
+                            && line.text != chats::WELCOME
+                    })
+                    .ok_or("还没有可贴的回答。")?;
+                let side = if matches!(side, Some(Side::Left)) {
+                    pins::Side::Left
+                } else {
+                    pins::Side::Right
+                };
+                board()?.show_text(&scope, &latest.text, side)?;
+                Ok("已贴上条回答，回到游戏可见。".into())
+            }
+            LocalAction::Memo { text } => {
+                if hands_free || !(2..=48).contains(&text.trim().chars().count()) {
+                    return Err("请在语音面板中核对便签。");
+                }
+                board()?.show_text(&scope, &text, pins::Side::Right)?;
+                Ok("已贴临时便签，回到游戏可见。".into())
+            }
+            LocalAction::HidePins { target } => {
+                let id = match target {
+                    Target::Last => pins::Target::Last,
+                    Target::All => pins::Target::All,
+                };
+                board()?.close(&scope, id)?;
+                Ok("已收起贴条。".into())
+            }
+        }
+    }
+
+    fn map_todo(&self, now: u64) -> String {
+        let (state, _, filtered) = self.checklist_summary(now);
+        if !self.journal.verified_character() {
+            return "请先在篝火中确认角色档案，再核对本图待办。".into();
+        }
+        let name = &self.sensing.area;
+        match state {
+            "ready" => {}
+            "empty" | "undo" if filtered == 0 => return format!("{name} · 清单暂无待核对项。"),
+            "empty" | "filtered" | "undo" => {
+                return format!("{name} · 还有 {filtered} 项待办未选入浮窗。");
+            }
+            "quiet" | "unlisted" => return format!("{name} · 本图暂无单列待办。"),
+            "town" => return "已在城镇，进入野外后再查本图待办。".into(),
+            _ => return "还无法确认本图待办，请先核对区域与日志监听。".into(),
+        }
+        let Some(map) = self.checklist(now) else {
+            return "当前地图待办已变化，请再问一次。".into();
+        };
+        let mut rows: Vec<_> = map
+            .rows
+            .iter()
+            .filter(|row| !row.done)
+            .map(|row| row.label.as_str())
+            .collect();
+        let total = rows.len();
+        rows.truncate(3);
+        let filtered_note = if filtered > 0 {
+            format!(" · 已筛掉 {filtered} 项")
+        } else {
+            String::new()
+        };
+        while !rows.is_empty() {
+            let suffix = if rows.len() < total { "…" } else { "" };
+            let line = format!(
+                "{name} · 待核对 {total} 项{filtered_note}\n{}{suffix}",
+                rows.join("\n")
+            );
+            if line.chars().count() <= 80 {
+                return line;
+            }
+            rows.pop();
+        }
+        format!("{name} · 还有 {total} 项待核对，请查看地图清单。")
+    }
+}
