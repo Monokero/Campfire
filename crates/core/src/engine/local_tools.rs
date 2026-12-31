@@ -14,6 +14,14 @@ pub trait BuildHints {
     fn next_hint(&self, scope: &str) -> Option<String>;
     fn attributes_hint(&self, scope: &str) -> Option<String>;
 }
+impl BuildHints for crate::builds::Controller {
+    fn next_hint(&self, scope: &str) -> Option<String> {
+        self.next_hint(scope)
+    }
+    fn attributes_hint(&self, scope: &str) -> Option<String> {
+        self.attributes_hint(scope)
+    }
+}
 pub struct LocalTools<'a> {
     pub pins: Option<&'a pins::Pins>,
     pub items: &'a perception::Controller,
@@ -151,9 +159,9 @@ impl<A: Adapter> Engine<A> {
                 }) else {
                     return brief(
                         if attrs {
-                            "本阶段暂无目标属性，请先在「构筑目标」补充。"
+                            "本阶段暂无目标属性，请先在「BD 顾问」补充。"
                         } else {
-                            "还没有本档的下一步，请先设置「构筑目标」。"
+                            "还没有本档的下一步，请先在「BD 顾问」设置路线。"
                         }
                         .into(),
                     );

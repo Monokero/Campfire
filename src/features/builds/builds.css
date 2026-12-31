@@ -1,0 +1,147 @@
+/* The workbench owns the visual language. Keep the dialog header and action
+   feedback in view while long routes and detailed results scroll below. */
+.panel-dialog:has(.builds) {
+  width: min(480px, calc(100vw - 28px));
+  overflow: hidden;
+}
+.panel-dialog > .dialog-content:has(> .builds) {
+  display: flex;
+  flex-flow: column;
+  gap: 12px;
+  max-height: calc(100dvh - 32px);
+  padding: 15px 19px 18px;
+}
+.dialog-content:has(> .builds) > .dialog-head {
+  flex: 0 0 auto;
+  gap: 1px;
+}
+.dialog-content:has(> .builds) > .dialog-head > h2 { margin-right: auto; }
+.dialog-content:has(> .builds) > .dialog-head > h2 svg { color: var(--warm); }
+.builds {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.builds .bd-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  margin: -4px -8px -4px -4px;
+  padding: 4px 8px 4px 4px;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.builds .bd-stack, .builds .bd-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.builds .bd-card {
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 14px;
+  gap: 8px;
+}
+.builds .bd-card > p, .builds .bd-stack > p { margin: 0; line-height: 1.65; }
+.builds .bd-card .bd-focus { color: var(--light); font-size: 15px; }
+.builds .bd-card .bd-goal { color: var(--text); }
+.builds .bd-card > .bd-actions { margin-top: 3px; }
+.builds .bd-card .bd-actions > button:not(.icon-button, .primary) { border-color: #3d454c; }
+.builds .bd-card .bd-actions > button.primary { min-width: 106px; }
+.builds .bd-pair, .builds .bd-attrs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.builds .bd-attrs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.builds .bd-between, .builds .bd-actions, .builds .bd-progress, .builds .bd-message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.builds .bd-between, .builds .bd-progress, .builds .bd-message { justify-content: space-between; }
+.builds .bd-between > small { text-align: right; flex: 0 0 auto; max-width: 54%; }
+.builds .bd-actions { flex-wrap: wrap; }
+.builds .bd-body:has(.bd-footer) { scroll-padding-block-end: 64px; }
+.builds .bd-footer {
+  position: sticky;
+  bottom: -4px;
+  z-index: 2;
+  margin: 0 -4px -4px;
+  padding: 9px 4px 4px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.builds .bd-body :is(button, input, select, textarea, summary) { scroll-margin-block: 5px; }
+.builds .bd-push { margin-left: auto; }
+.builds .bd-actions .bd-grow { min-width: 0; flex: 1; }
+.builds .bd-stages { gap: 5px; }
+.builds .bd-stages > button { min-width: 30px; min-height: 31px; padding: 3px 6px; }
+.builds label, .builds .bd-stack > span {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+.builds input, .builds select, .builds textarea {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: block;
+  min-width: 0;
+  width: 100%;
+  padding: 7px 10px;
+}
+.builds label > input, .builds label > select, .builds label > textarea { margin-top: 4px; }
+.builds input:focus-visible, .builds select:focus-visible, .builds summary:focus-visible {
+  outline: 2px solid var(--warm);
+  outline-offset: 2px;
+}
+.builds input::placeholder { color: var(--faint); }
+.builds label.bd-checkbox { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text); }
+.builds .bd-checkbox > input { width: 16px; height: 16px; margin: 0; accent-color: var(--warm); }
+.builds small { color: var(--muted); font-size: 12.5px; }
+.builds .bd-fold { color: var(--muted); }
+.builds .bd-fold > summary { padding-block: 3px; font-size: 13px; cursor: pointer; }
+.builds .bd-fold > summary:hover,
+.builds .bd-fold[open] > summary { color: var(--light); }
+.builds .bd-fold[open] > summary { margin-bottom: 6px; }
+.builds .bd-fold > p + p { margin-top: 8px; }
+.builds ul { margin: 0; padding-left: 17px; font-size: 13px; line-height: 1.7; color: var(--muted); }
+.builds .tool-list { gap: 1px; }
+.builds .tool-list > button { min-height: 36px; padding: 5px; }
+.builds .bd-progress, .builds .bd-message {
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--green);
+}
+.builds .bd-progress button { min-height: 29px; padding: 3px 8px; }
+.builds .bd-message.bd-warn { background: var(--deep); }
+.builds .bd-warn { color: var(--warm); }
+.builds table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: 13px;
+}
+.builds caption { text-align: left; color: var(--muted); padding-block: 6px; }
+.builds td, .builds th { padding: 6px 3px; border-bottom: 1px solid var(--line); }
+.builds th { font-weight: 500; color: var(--muted); }
+.builds th:first-child { text-align: left; }
+.builds .bd-changed td:last-child { color: var(--light); }
+@media (max-width: 485px), (max-height: 500px) {
+  .panel-dialog > .dialog-content:has(> .builds) { padding: 11px 15px 13px; gap: 9px; }
+  .builds .bd-body { gap: 9px; }
+  .builds .bd-card { padding: 11px; gap: 6px; }
+  .builds .bd-actions > button:not(.icon-button) { padding: 5px 9px; }
+  .builds .bd-stages > button:not(.icon-button) { padding: 3px 6px; }
+  .builds .tool-list > button { padding-block: 3px; }
+  .builds input, .builds select { padding: 6px 8px; }
+  .builds .bd-card .bd-actions > button.primary { min-width: auto; }
+}

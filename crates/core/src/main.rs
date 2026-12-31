@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(windows)]
 pub mod advisor;
+#[cfg(windows)]
+mod builds;
 mod deepseek;
 mod engine;
 mod journal;
@@ -80,10 +82,16 @@ fn receive(stream: &TcpStream, token: &str) -> Option<Incoming> {
 }
 
 #[cfg(windows)]
-fn sync_tools(engine: &mut Engine<poe2::Poe2>, advisor: &mut advisor::Controller, now: u64) {
+fn sync_tools(
+    engine: &mut Engine<poe2::Poe2>,
+    advisor: &mut advisor::Controller,
+    builds: &builds::Controller,
+    now: u64,
+) {
     let was_enabled = engine.cloud.enabled;
     let scope = engine.scene_scope();
     let owner = engine.journal.tool_profile();
+    builds.sync(&scope, owner.map(|v| v.0), owner.and_then(|v| v.1));
     advisor.sync(
         &scope,
         owner.map(|v| v.0),
@@ -94,7 +102,9 @@ fn sync_tools(engine: &mut Engine<poe2::Poe2>, advisor: &mut advisor::Controller
     // Invalidate the active binding before attempting disk cleanup. An
     // inaccessible old file cannot be attached to a new or reused slot.
     engine.journal.sweep_retired(now, |id| {
-        advisor.remove_profile(id, &mut engine.ledger).is_ok()
+        let memory_removed = advisor.remove_profile(id, &mut engine.ledger).is_ok();
+        let builds_removed = builds.forget(id).is_ok();
+        memory_removed && builds_removed
     });
 }
 
@@ -149,6 +159,8 @@ fn serve(inherit: bool) -> io::Result<()> {
     #[cfg(windows)]
     let mut advisor = advisor::Controller::new(&dir);
     #[cfg(windows)]
+    let builds = builds::Controller::new(&dir);
+    #[cfg(windows)]
     let mut microphone = voice_input::Controller::new(live);
     #[cfg(windows)]
     let mut voice_target = overlay::Target::new(mode);
@@ -164,7 +176,7 @@ fn serve(inherit: bool) -> io::Result<()> {
     let tools = engine::LocalTools {
         pins: pins.as_ref(),
         items: &perception,
-        builds: None,
+        builds: Some(&builds),
     };
     #[cfg(windows)]
     if let Some(pins) = &pins {
@@ -209,7 +221,7 @@ fn serve(inherit: bool) -> io::Result<()> {
         }
         #[cfg(windows)]
         {
-            sync_tools(&mut engine, &mut advisor, now);
+            sync_tools(&mut engine, &mut advisor, &builds, now);
             let scope = engine.scene_scope();
             perception.sync(&scope);
             if let Some(pins) = &pins {
@@ -283,17 +295,25 @@ fn serve(inherit: bool) -> io::Result<()> {
                     use campfire_protocol::advisor::Op;
                     if matches!(
                         req.advisor,
-                        Op::Confirm { .. } | Op::Preference { .. } | Op::OpenSource { .. }
+                        Op::Confirm { .. }
+                            | Op::Preference { .. }
+                            | Op::OpenSource { .. }
+                            | Op::BuildDraft { .. }
                     ) {
                         let now = offset + start.elapsed().as_millis() as u64;
                         if watcher.poll(&mut engine, now, true) {
                             speaker.stop()
                         }
-                        sync_tools(&mut engine, &mut advisor, now);
+                        sync_tools(&mut engine, &mut advisor, &builds, now);
                     }
                     let was_enabled = engine.cloud.enabled;
-                    let result =
-                        advisor.handle(req, &mut client, &mut engine.cloud, &mut engine.ledger);
+                    let result = advisor.handle(
+                        req,
+                        &mut client,
+                        &mut engine.cloud,
+                        &mut engine.ledger,
+                        &builds,
+                    );
                     engine.cloud_guard(was_enabled);
                     let mut line = serde_json::to_vec(&result)?;
                     line.push(b'\n');
@@ -392,7 +412,7 @@ fn serve(inherit: bool) -> io::Result<()> {
                     let mut snapshot = engine.update_ms(action, now);
                     #[cfg(windows)]
                     if resync {
-                        sync_tools(&mut engine, &mut advisor, now);
+                        sync_tools(&mut engine, &mut advisor, &builds, now);
                         snapshot.campaign.cleanup_pending = engine.journal.cleanup_pending();
                     }
                     #[cfg(windows)]
@@ -479,6 +499,8 @@ fn main() -> io::Result<()> {
     let action = match args.next().as_deref() {
         None => return serve(false),
         Some("--inherit-idle") => return serve(true),
+        #[cfg(windows)]
+        Some("--builds-worker") if args.next().is_none() => return builds::worker(),
         Some("--audit") => {
             return poe2::log::audit(std::path::Path::new(&args.next().unwrap_or_default()));
         }

@@ -28,6 +28,9 @@ pub enum Field {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
     Status,
+    BuildDraft {
+        ticket: String,
+    },
     StageCrop {
         until: u64,
     },
@@ -162,6 +165,8 @@ pub struct State {
     pub query: String,
     pub searched: String,
     pub sources: Vec<Source>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ticket: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

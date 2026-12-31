@@ -12,7 +12,11 @@ pub async fn advisor_request(
     if window.label() != "main" || !campfire_protocol::pins::valid_scope(&scope) {
         return Err(OFFLINE);
     }
-    if (open || matches!(op, Op::Confirm { .. } | Op::Preference { .. }))
+    if (open
+        || matches!(
+            op,
+            Op::Confirm { .. } | Op::Preference { .. } | Op::BuildDraft { .. }
+        ))
         && !window.is_focused().unwrap_or(false)
     {
         return Err("请回到篝火前台再确认。");

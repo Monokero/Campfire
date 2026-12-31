@@ -13,6 +13,7 @@ type Props = {
   material?: Material
   initialQuery?: string
   initialQuestion?: string
+  fromBuild?: boolean
   ordinary?: () => void
   select?: (question: string) => void
   settings?: () => void
@@ -24,14 +25,14 @@ export function AdvisorPanel(props:Props) {
   return <Review key={props.scope} {...props}/>
 }
 const fail='暂时无法连接顾问，请核对工作台与后台版本。'
-function Review({scope, close, material, initialQuery, initialQuestion, ordinary, select, settings}:Props) {
+function Review({scope, close, material, initialQuery, initialQuestion, ordinary, select, settings, fromBuild}:Props) {
   const [tab,choose]=useState<Page>(initialQuery?'查攻略':'分析')
   const [s,update]=useState<State>()
   const [error,warn]=useState('')
   const [query,search]=useState(keywords(initialQuery??''))
   const [question,ask]=useState(initialQuestion || (material?.kind==='crop'?'这张图里哪些信息值得注意？':material?'比较所选属性，值得换吗？':''))
   const [price,quote]=useState('')
-  const [context,attach]=useState(true)
+  const [context,attach]=useState(!fromBuild)
   const [picked,pick]=useState<string[]>([])
   const [region,setRegion]=useState('')
   const [version,setVersion]=useState('')
@@ -145,7 +146,8 @@ function Review({scope, close, material, initialQuery, initialQuestion, ordinary
           {sources.length>0&&<button className="adv-link" onClick={()=>open('查攻略')}><BookOpen/>已选 {sources.length} 条检索摘要<ChevronRight/></button>}
           {Object.values(s.facts).some(Boolean)&&<button className="adv-link" onClick={()=>open('角色偏好')}>
             <span>{Object.values(s.facts).filter(Boolean).join(' · ')}</span><ChevronRight/></button>}
-          <textarea aria-label="顾问问题" rows={2} maxLength={320} placeholder={latest?'追问，例如刚才那件和现在的相比呢？':'想分析什么？例如我用双持，刷图缺什么？'}
+          {fromBuild && <small>BD 顾问带来的文字可以修改。请核对适用条件，预览后再决定是否发送。</small>}
+          <textarea aria-label="顾问问题" rows={fromBuild ? 5 : 2} maxLength={320} placeholder={latest?'追问，例如刚才那件和现在的相比呢？':'想分析什么？例如我用双持，刷图缺什么？'}
             value={question} onChange={e=>ask(e.target.value)}/>
           {s.turns.some(t=>!t.partial)&&<label><input type="checkbox" checked={context} onChange={e=>attach(e.target.checked)}/>接着本话题最近两轮问答，原图不重发</label>}
           <small>{sources.length?'会带上选择的摘要。':'只分析当前资料，不会自动查网页。'} 先预览，再决定是否发送。</small>

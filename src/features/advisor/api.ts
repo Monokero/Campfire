@@ -17,6 +17,7 @@ export type State = {
   saved: Facts
   facts: Facts
   ticket?: string
+  draft?: string
   image?: string
   error?: string
   notice?: string
@@ -28,6 +29,7 @@ export type State = {
   query: string
 }
 export type Op =
+  | { type: 'build_draft'; ticket: string }
   | { type: 'status' | 'clear' | 'close' | 'cancel' | 'forget_material' }
   | { type: 'stage_crop'; until: number }
   | { type: 'stage_rows'; until: number; rows: string }

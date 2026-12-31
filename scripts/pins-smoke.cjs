@@ -358,6 +358,8 @@ async function run() {
   await composite(page)
   await composite(page, 'voice-item')
   await composite(page, 'voice-kept')
+  await composite(page, 'voice-next')
+  await composite(page, 'voice-goals')
   for (const label of ['voice-1280x720','voice-1366x768','voice-1920x1080','voice-2560x1440']) {
     await composite(page, label)
   }

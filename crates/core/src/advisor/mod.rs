@@ -269,6 +269,7 @@ impl Controller {
         socket: &mut TcpStream,
         cloud: &mut Cloud,
         ledger: &mut Ledger,
+        builds: &crate::builds::Controller,
     ) -> State {
         if self.scope != req.scope || req.scope.is_empty() {
             return error(advisor::STALE);
@@ -283,6 +284,31 @@ impl Controller {
         } else {
             None
         };
+        if let Op::BuildDraft { ticket } = req.advisor {
+            if self.memory.profile.is_none()
+                || ticket.len() != 24
+                || !ticket
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            {
+                return error(advisor::STALE);
+            }
+            if self.session.job.is_some() {
+                return error("请先结束当前顾问请求，再重新选择构筑。");
+            }
+            let draft = match builds.claim_question(&req.scope, &ticket) {
+                Ok(value) => value,
+                Err(reason) => return error(reason),
+            };
+            // Never revive a previous approval, crop or gear comparison.
+            self.session.plan = None;
+            self.session.staged = None;
+            self.session.card = None;
+            return State {
+                draft: Some(draft),
+                ..State::default()
+            };
+        }
         self.request(req.advisor, bytes, cloud, ledger)
     }
 
@@ -336,6 +362,7 @@ impl Controller {
         }
         match op {
             Status => {}
+            BuildDraft { .. } => return Err(advisor::STALE),
             Cancel | Close => {
                 let close = matches!(op, Close);
                 let busy = s.job.is_some();

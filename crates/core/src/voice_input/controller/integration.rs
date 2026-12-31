@@ -17,8 +17,7 @@ fn utterance(
     controller: &mut Controller,
     fixture: &str,
     engine: &Engine<Poe2>,
-    pins: &Pins,
-    handoff: &perception::Controller,
+    tools: &crate::engine::LocalTools<'_>,
 ) -> bool {
     let clock = Instant::now();
     let mut frames = vec![0; 4800];
@@ -34,12 +33,7 @@ fn utterance(
             chunk = frames.next();
         }
         controller.tick(&engine.scene_scope(), true, false, |intent| {
-            let tools = crate::engine::LocalTools {
-                pins: Some(pins),
-                items: handoff,
-                builds: None,
-            };
-            let result = engine.local_tool(intent, &tools, 5000, true);
+            let result = engine.local_tool(intent, tools, 5000, true);
             routed = result.is_ok();
             routed
         });
@@ -62,6 +56,7 @@ fn offline_voice_to_native_window() {
     fs::create_dir(&dir).unwrap();
     let pins = Pins::start(Mode::Hidden, &dir).unwrap();
     let mut engine = Engine::new(Poe2);
+    engine.journal.attach_profiles(&dir);
     engine.source("watching", 0);
     let rev = engine.journal.revision();
     engine.update(Action::BindProfile(format!("{rev}:模拟旅者")), 1);
@@ -83,6 +78,23 @@ fn offline_voice_to_native_window() {
     pins.sync(&scope);
     let items = perception::Controller::new(false);
     items.sync(&scope);
+    let builds = crate::builds::Controller::new(&dir);
+    let (owner, level) = engine
+        .journal
+        .tool_profile()
+        .expect("persisted synthetic binding");
+    builds.sync(&scope, Some(owner), level);
+    builds.synthetic_route(&scope);
+    // Leave this topic and reopen the actual saved route, rather than
+    // supplying an injected hint in place of a character's persisted state.
+    builds.sync("other:1:2:0", None, None);
+    assert!(builds.next_hint(&scope).is_none());
+    builds.sync(&scope, Some(owner), level);
+    let tools = crate::engine::LocalTools {
+        pins: Some(&pins),
+        items: &items,
+        builds: Some(&builds),
+    };
     let mut c = Controller::new(true);
     c.scope = scope.clone();
     let worker = Worker::start(replay::root().join("voice-pack"), Wake::Campfire).unwrap();
@@ -99,12 +111,12 @@ fn offline_voice_to_native_window() {
     c.device = Some(mic::Device::standin());
     c.commands = true;
     c.phase = Phase::Waiting;
-    assert!(utterance(&mut c, "shortpin", &engine, &pins, &items));
+    assert!(utterance(&mut c, "shortpin", &engine, &tools));
     let one = pins.replay_frame(false);
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].0, Side::Right);
     assert_eq!(one[0].1, *answer);
-    assert!(utterance(&mut c, "todo", &engine, &pins, &items));
+    assert!(utterance(&mut c, "todo", &engine, &tools));
     let two = pins.replay_frame(true);
     assert_eq!(two.len(), 2);
     assert!(
@@ -120,9 +132,9 @@ fn offline_voice_to_native_window() {
     assert_ne!(engine.map_epoch(), old);
     pins.dismiss_hint();
     assert_eq!(pins.replay_frame(false), one);
-    assert!(utterance(&mut c, "close", &engine, &pins, &items));
+    assert!(utterance(&mut c, "close", &engine, &tools));
     assert!(pins.replay_frame(false).is_empty());
-    let mut speak = |fixture| assert!(utterance(&mut c, fixture, &engine, &pins, &items));
+    let mut speak = |fixture| assert!(utterance(&mut c, fixture, &engine, &tools));
     speak("item");
     assert!(pins.replay_frame(false)[0].1.contains("Alt+Q"));
     let sample = "稀有度: 稀有\n测试靴\n铁靴\n--------\n护甲: 145\n移动速度提高 30%\n火焰抗性 +37 (36-40)%\n+90 最大生命";
@@ -167,6 +179,20 @@ fn offline_voice_to_native_window() {
         "火焰抗性 37%".into(),
     ];
     select(rows.clone());
+    speak("buildNext");
+    let next = pins.replay_capture(Some("voice-next"));
+    assert_eq!(next, vec![(Side::Right, builds.next_hint(&scope).unwrap())]);
+    assert!(next[0].1.contains("先点天赋甲"));
+    speak("hide");
+    speak("buildTargets");
+    let targets = pins.replay_capture(Some("voice-goals"));
+    assert_eq!(
+        targets,
+        vec![(Side::Right, builds.attributes_hint(&scope).unwrap())]
+    );
+    assert!(targets[0].1.contains("共 3 项") && targets[0].1.contains("火焰抗性 75%"));
+    assert!(!targets[0].1.contains("37%"));
+    speak("hide");
     speak("three");
     pins.dismiss_hint();
     assert_eq!(
@@ -196,10 +222,11 @@ fn offline_voice_to_native_window() {
     assert_eq!(after.history.len(), baseline.history.len());
     assert_eq!(after.campaign.marks, baseline.campaign.marks);
     assert!(engine.speech.is_none() && !after.thinking);
-    assert!(!utterance(&mut c, "continuous", &engine, &pins, &items));
+    assert!(!utterance(&mut c, "continuous", &engine, &tools));
     assert!(c.request(&scope, Control::Review).draft.is_some());
     assert!(c.device.is_none() && pins.replay_frame(false).is_empty());
     c.stop();
     drop(pins);
-    fs::remove_dir(dir).unwrap();
+    drop(builds);
+    fs::remove_dir_all(dir).unwrap();
 }

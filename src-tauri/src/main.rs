@@ -2,6 +2,7 @@
 use campfire_protocol::{Action, Snapshot, invoke};
 use std::{env, process::Command, time::Duration};
 mod advisor;
+mod builds;
 #[cfg(windows)]
 mod install;
 mod perception;
@@ -151,6 +152,7 @@ fn main() {
             deepseek,
             perception::perception_request,
             advisor::advisor_request,
+            builds::builds_request,
             pins::pins_request,
             pins::pins_upload,
             pins::pins_preview,

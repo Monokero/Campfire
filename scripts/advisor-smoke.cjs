@@ -100,7 +100,7 @@ async function handoffChecks() {
   await click('设置与工具')
   const shelf = page.getByRole('navigation', { name:'游戏工具' })
   const tools = shelf.getByRole('button')
-  assert.deepEqual(await tools.allTextContents(), ['图文顾问', '赛季战术', '图文贴屏'])
+  assert.deepEqual(await tools.allTextContents(), ['图文顾问', 'BD 顾问', '赛季战术', '图文贴屏'])
   await shot('tools-440')
   for (const action of await tools.all()) {
     const bounds = await action.boundingBox()

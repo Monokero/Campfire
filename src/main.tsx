@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { version } from '../package.json'
 import {
   ArrowUp, Bell, BellOff, Brain, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Coins, Eraser, Flame,
-  Footprints, Gift, History, Hourglass, House, Map, MessageCirclePlus, Moon, NotebookPen, ScrollText, Pause, Pencil, Pin, Play, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
+  Footprints, Gift, History, Hourglass, House, Map, MessageCirclePlus, Moon, NotebookPen, ScrollText, Pause, Pencil, Pin, Play, Route, Power, Radio, RefreshCcw, RotateCcw, Settings2, Skull,
   Sparkles, StickyNote, Swords, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { attach, chat, clock, sceneScope, dispatch, type Action, type ChatCommand, type Session } from './api'
@@ -19,14 +19,15 @@ import './theme.css'
 import './shell.css'
 import { usePerception } from './features/perception'
 import type { Ticket as TacticsCrop } from './features/tactics/crop'
-import { searchIntent, type Material as AdvisorMaterial } from './features/advisor/api'
+import { request as advisorRequest, searchIntent, type Material as AdvisorMaterial } from './features/advisor/api'
 import { PriceDialog, PricePopup, priceWindow } from './PricePanel'
 
 import { PinAction, PinsPanel } from './features/pins'
 
 const AdvisorPanel = lazy(() => import('./features/advisor').then(m => ({ default: m.AdvisorPanel })))
 const TacticsPanel = lazy(() => import('./features/tactics').then(m => ({ default: m.TacticsPanel })))
-type Modal = 'advisor' | 'tactics' | 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
+const BuildsPanel = lazy(() => import('./features/builds').then(module => ({ default: module.BuildsPanel })))
+type Modal = 'builds' | 'advisor' | 'tactics' | 'pins' | 'reset' | 'stop' | 'update' | 'atlas' | 'model' | 'overlay' | 'price' | 'history' | 'settings' | 'explorer' | 'inspector' | 'promise'
 type Send = (type: Action | ChatCommand, value?: string) => void
 const locations = { town: '回到城镇', field: '野外探索', unknown: '等你报点' }
 const sources = {
@@ -155,6 +156,7 @@ function Preferences({ s, send, open, close }: PaneProps & { open: Expand; close
       <div className="tool-list">
         <nav className="tool-shelf" aria-label="游戏工具">
           <IconButton label="图文顾问" tip="比较装备、查攻略与角色偏好" aria-haspopup="dialog" onClick={() => open('advisor')}><Sparkles />图文顾问</IconButton>
+          <IconButton label="BD 顾问" tip="构筑路线、导入与换装试算" aria-haspopup="dialog" onClick={() => open('builds')}><Route />BD 顾问</IconButton>
           <IconButton label="赛季战术" tip="核对兵卡与战场 · Ctrl+Shift+T" aria-haspopup="dialog" onClick={() => open('tactics')}><Swords />赛季战术</IconButton>
           <IconButton label="图文贴屏" tip="把文字或图片留在屏幕上" aria-haspopup="dialog" onClick={() => open('pins')}><StickyNote />图文贴屏</IconButton>
         </nav>
@@ -227,7 +229,7 @@ function Conversation({ s, send, open, modal, close }: PaneProps & { open: Expan
     return () => clearTimeout(timer)
   }, [feedback])
   useEffect(() => { tell('') }, [s.sensing.area, s.sensing.loading, scope])
-  const [handoff, stage] = useState<{ scope: string; material?: AdvisorMaterial; query?: string; question?: string; crop?: TacticsCrop }>()
+  const [handoff, stage] = useState<{ scope: string; material?: AdvisorMaterial; query?: string; question?: string; crop?: TacticsCrop; fromBuild?: boolean }>()
   const pendingQuestion = useRef<{ text: string; until: number } | undefined>(undefined)
   const ordinary = useRef('')
   const inspect = usePerception({
@@ -244,12 +246,23 @@ function Conversation({ s, send, open, modal, close }: PaneProps & { open: Expan
       open('tactics')
     },
   })
-  const clearTool = () => { stage(undefined); pendingQuestion.current = undefined }
+  const draftTurn = useRef(0)
+  const clearTool = () => { draftTurn.current++; stage(undefined); pendingQuestion.current = undefined }
   const closeTool = () => { clearTool(); close() }
+  const buildQuestion = async (ticket: string) => {
+    const turn = ++draftTurn.current
+    const reply = await advisorRequest(scope, { type: 'build_draft', ticket })
+    if (turn !== draftTurn.current) return
+    if (reply.error || !reply.draft) throw new Error(reply.error || '构筑资料已失效，请重新核对。')
+    pendingQuestion.current = undefined
+    stage({ scope, question: reply.draft, fromBuild: true })
+    open('advisor')
+  }
   useEffect(() => {
     clearTool()
     ordinary.current = ''
-    if (modal === 'advisor' || modal === 'tactics') close()
+    if (modal === 'advisor' || modal === 'tactics' || modal === 'builds') close()
+    return () => { draftTurn.current++ }
   }, [scope])
   const [blockedKey, blockKey] = useState(false)
   const [ideas, setIdeas] = useState(false)
@@ -367,6 +380,10 @@ function Conversation({ s, send, open, modal, close }: PaneProps & { open: Expan
                       stage({ scope, query: '国服 地狱阔步 火闪打 攻略' })
                       open('advisor')
                     }}><Brain />查火闪打攻略</button>
+                    {s.campaign.toolsReady && <button onClick={() => {
+                      setIdeas(false)
+                      send({ op: 'local', scope, action: { type: 'build_next' } })
+                    }}><Route />贴出下一步</button>}
                     {[watching ? '我现在在哪？' : '看看我漏了什么任务', '总被秒，怎么排查？', '换戒指要看什么？'].map((q) => (
                       <button key={q} onClick={() => { send('say', q); setIdeas(false) }}>{q}</button>
                     ))}
@@ -407,9 +424,10 @@ function Conversation({ s, send, open, modal, close }: PaneProps & { open: Expan
       </div>
       {inspect.panel}
       {(!handoff || handoff.scope === scope) && <Suspense>
+        {modal === 'builds' && <BuildsPanel scope={scope} close={closeTool} onAdvisor={buildQuestion} />}
         {modal === 'tactics' && <TacticsPanel scope={scope} close={closeTool} material={handoff?.crop}
           onDraft={draft} draftBusy={!!input.trim()} />}
-        {modal === 'advisor' && <AdvisorPanel scope={scope} close={closeTool} material={handoff?.material}
+        {modal === 'advisor' && <AdvisorPanel scope={scope} close={closeTool} material={handoff?.material} fromBuild={handoff?.fromBuild}
           initialQuery={handoff?.query} initialQuestion={handoff?.question} select={q => {
             pendingQuestion.current = { text: q, until: Date.now() + 120_000 }
             inspect.open()
