@@ -1,4 +1,4 @@
-篝火 Campfire  ·  Windows 10/11 x64  ·  0.5.0-preview.14 本地预览
+篝火 Campfire  ·  Windows 10/11 x64  ·  0.5.0-preview.15 本地预览
 
 使用本地构建时，将桌面快捷方式指向项目的 release\Campfire\campfire.exe。
 后续构建会更新这个固定入口，不需要重新建立快捷方式。请保留整个文件夹。

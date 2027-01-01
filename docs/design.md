@@ -1,6 +1,6 @@
 # 《流放之路：降临》国服 AI 搭子
 
-**篝火 Campfire · Windows 本地预览版 0.5.0-preview.14**
+**篝火 Campfire · Windows 本地预览版 0.5.0-preview.15**
 
 本版采用 Rust + Tauri 2 + React + TypeScript。国服 Client.txt 只读感知、手动报点和本地引导均已接通，可选 Windows SAPI 主动朗读、本机离线语音输入、本机 Ollama 或 DeepSeek Flash 自由问答。具体功能见仓库 README。
 
