@@ -5,6 +5,183 @@ use std::sync::mpsc::SyncSender;
 
 const A: &str = "1:2:3";
 
+#[test]
+fn only_an_install_failure_can_be_cleared_by_a_new_offline_pack() {
+    let mut c = Controller::new(true);
+    c.tick(A, false, false, |_| unreachable!());
+    for msg in ["设备不可用", "加载本地模型失败"] {
+        c.fail(msg);
+        let status = c.request(A, Control::Review);
+        assert_eq!(status.phase, Phase::Error);
+        assert_eq!(status.hint, msg);
+        assert!(c.recovery.is_none() && c.installing.is_none() && c.device.is_none());
+    }
+}
+
+#[test]
+#[ignore = "explicit isolated archive fixture, see scripts/voice-download-smoke.cjs"]
+fn voice_download_lab() {
+    use campfire_protocol::voice_input::{InstallPart as Part, InstallStage as Stage};
+    use std::{fs, io::Write};
+    let (case, root) = pack::lab::scenario();
+    let mut log = fs::File::create_new(root.join("progress.jsonl")).unwrap();
+    let mut controller = Controller::new(true);
+    let b = "2:2:4:7";
+    let mut scope = A;
+    controller.tick(scope, false, false, |_| unreachable!());
+    if case == "preserve" {
+        pack::lab::run_case("normal", &root, &pack::Task::new()).unwrap();
+    }
+    let run = |c: &mut Controller, case: &str| {
+        if case == "online" {
+            assert_eq!(
+                c.request(&c.scope.clone(), Control::Install).phase,
+                Phase::Installing
+            )
+        } else {
+            let name = case.to_owned();
+            let dir = root.clone();
+            c.begin(move |task| pack::lab::run_case(&name, &dir, task))
+        }
+    };
+    let mut round = 0;
+    let mut examined = false;
+    loop {
+        run(&mut controller, if round == 0 { &case } else { "normal" });
+        assert_eq!(
+            controller.request(scope, Control::Install).phase,
+            Phase::Installing
+        );
+        let start = Instant::now();
+        loop {
+            controller.tick(scope, false, false, |_| unreachable!());
+            let state = controller.request(scope, Control::Status);
+            writeln!(log, "{}", serde_json::to_string(&state).unwrap()).unwrap();
+            assert!(!state.enabled && controller.device.is_none() && controller.worker.is_none());
+            if let Some(p) = state.progress {
+                assert!(p.percent < 100 && p.bytes <= p.total);
+                if scope == A {
+                    scope = b;
+                    controller.tick(scope, false, false, |_| unreachable!());
+                    assert_eq!(controller.request(A, Control::CancelInstall).hint, CHANGED);
+                }
+                if case == "concurrent"
+                    && !examined
+                    && root.join("voice-download-cache/install.lock").exists()
+                {
+                    assert!(
+                        pack::lab::run_case("normal", &root, &pack::Task::new())
+                            .unwrap_err()
+                            .contains("V-BUSY")
+                    );
+                    examined = true;
+                }
+                if case == "cancel"
+                    && round == 0
+                    && p.part == Part::Model
+                    && p.stage == Stage::Downloading
+                {
+                    controller.request(scope, Control::CancelInstall);
+                }
+            }
+            if state.phase != Phase::Installing {
+                eprintln!(
+                    "voice QA round {round}: {:?}, installed={}, enabled={}, {}",
+                    state.phase, state.installed, state.enabled, state.hint
+                );
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(3670));
+            thread::sleep(Duration::from_millis(100));
+        }
+        if round == 0 && matches!(case.as_str(), "cancel" | "cache") {
+            assert!(!controller.status(false).installed);
+            assert_eq!(
+                controller.phase,
+                if case == "cancel" {
+                    Phase::Off
+                } else {
+                    Phase::Error
+                }
+            );
+            round = 1;
+            continue;
+        }
+        break;
+    }
+    if case == "recovery" {
+        assert_eq!(controller.phase, Phase::Error);
+        // A full set of file names alone cannot clear the failed state.
+        let invalid = root.join("voice-pack");
+        fs::create_dir(&invalid).unwrap();
+        for file in [
+            "model.int8.onnx",
+            "tokens.txt",
+            "onnxruntime.dll",
+            "sherpa-onnx-c-api.dll",
+            "onnxruntime_providers_shared.dll",
+        ] {
+            fs::write(invalid.join(file), b"broken").unwrap();
+        }
+        for _ in 0..50 {
+            let s = controller.request(scope, Control::Status);
+            assert!(s.phase == Phase::Error && !s.installed);
+            if s.hint.contains("V-HASH") {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(controller.hint.contains("V-HASH"));
+        fs::rename(&invalid, root.join("broken-example")).unwrap();
+        let fresh = root.join("fresh");
+        fs::create_dir(&fresh).unwrap();
+        pack::lab::run_case("normal", &fresh, &pack::Task::new()).unwrap();
+        fs::rename(fresh.join("voice-pack"), root.join("voice-pack")).unwrap();
+        for _ in 0..600 {
+            let s = controller.request(scope, Control::Status);
+            writeln!(log, "{}", serde_json::to_string(&s).unwrap()).unwrap();
+            if s.phase == Phase::Off {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let end = controller.request(scope, Control::Status);
+    assert!(!end.enabled && controller.device.is_none());
+    if let Some(code) = match case.as_str() {
+        "preserve" | "damaged" => Some("V-HASH"),
+        "disk" => Some("V-C23"),
+        "timeout" => Some("V-IDLE"),
+        "offline" => Some("V-NET"),
+        "http" => Some("V-H403"),
+        "extract" => Some("V-TAR"),
+        "bad_range" => Some("V-RANGE"),
+        _ => None,
+    } {
+        assert_eq!(end.phase, Phase::Error);
+        assert!(end.hint.contains(code));
+        assert_eq!(end.installed, case == "preserve");
+    } else {
+        assert_eq!(end.phase, Phase::Off, "{}", end.hint);
+        assert!(end.installed);
+    }
+    if end.installed {
+        pack::verify(&root.join("voice-pack")).unwrap();
+    }
+    if case == "concurrent" {
+        assert!(examined)
+    }
+    if round == 1 {
+        assert_eq!(
+            fs::read_to_string(root.join("requests.txt"))
+                .unwrap()
+                .matches("Runtime")
+                .count(),
+            1
+        )
+    }
+}
+
 /// Explicit network opt-in, fresh test directory only. Never start recording.
 #[test]
 #[ignore = "downloads ~181 MB from upstream; requires fresh isolated test directory"]

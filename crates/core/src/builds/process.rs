@@ -92,7 +92,12 @@ impl Isolated {
         Ok(Self { process, _job: job })
     }
 
-    pub fn wait(&mut self, task: &Task, seconds: u64, mut tick: impl FnMut()) -> Result<bool> {
+    pub(super) fn wait(
+        &mut self,
+        task: &Task,
+        seconds: u64,
+        mut tick: impl FnMut(),
+    ) -> Result<bool> {
         let start = Instant::now();
         loop {
             task.check()?;

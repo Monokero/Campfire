@@ -5,6 +5,8 @@ mod host;
 mod import;
 mod plans;
 mod process;
+// The offline speech installer uses the same restricted Windows helpers.
+pub(crate) use process::{Isolated as IsolatedHelper, command as helper_command, system_dir};
 mod question;
 mod runtime;
 mod storage;
