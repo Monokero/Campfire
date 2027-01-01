@@ -30,6 +30,7 @@ pub enum Control {
     Start { wake: Wake, commands: bool },
     Stop,
     Install,
+    CancelInstall,
     Review,
     Revise { id: u64, text: String },
     Discard { id: u64 },
@@ -89,9 +90,45 @@ pub enum LocalAction {
         text: String,
     },
 }
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallStage {
+    Connecting,
+    Downloading,
+    Retry,
+    Verifying,
+    Extracting,
+    Installing,
+    Cancelling,
+}
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallPart {
+    Runtime,
+    Model,
+    Pack,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallProgress {
+    pub stage: InstallStage,
+    pub part: InstallPart,
+    pub attempt: u8,
+    pub bytes: u64,
+    pub total: u64,
+    pub percent: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bps: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eta_seconds: Option<u64>,
+}
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<InstallProgress>,
     pub enabled: bool,
     pub installed: bool,
     pub commands: bool,

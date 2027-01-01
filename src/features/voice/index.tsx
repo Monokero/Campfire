@@ -16,7 +16,24 @@ type Props = {
   muted?: boolean
 }
 type Phase = 'off' | 'installing' | 'loading' | 'paused' | 'waiting' | 'listening' | 'decoding' | 'ready' | 'error'
+const resource = { runtime:'运行库', model:'语音模型', pack:'语音包' }
+const stage = {
+  connecting:'正在连接', downloading:'正在下载', retry:'准备重试', verifying:'正在校验',
+  extracting:'正在解压', installing:'正在安装', cancelling:'正在取消',
+}
+type Progress = {
+  stage: keyof typeof stage
+  part: keyof typeof resource
+  attempt: number
+  retryCode?: string
+  bytes: number
+  total: number
+  percent: number
+  bps?: number
+  etaSeconds?: number
+}
 type Status = {
+  progress?: Progress
   phase: Phase
   hint: string
   id: number
@@ -28,7 +45,7 @@ type Status = {
   intent?: LocalAction
 }
 type Control =
-  | { type: 'status' | 'review' | 'stop' | 'install' }
+  | { type: 'status' | 'review' | 'stop' | 'install' | 'cancel_install' }
   | { type: 'start'; wake: Wake; commands: boolean }
   | { type: 'revise'; id: number; text: string }
   | { type: 'discard'; id: number }
@@ -52,7 +69,7 @@ function useVoice(scope: string, review: boolean) {
       const next = await invoke<Status>('voice_control', { scope, control })
       if (stamp !== generation.current) return
       set(next)
-      if (!background || next.phase !== 'error') warn('')
+      warn('')
       return next
     } catch {
       if (stamp === generation.current) warn('语音后台未响应。可用托盘菜单关闭语音输入。')
@@ -96,6 +113,26 @@ function suggestion(s: Status, text: string): { title: string; action: Intent } 
   if (text === '帮我看看' || text === '看一下屏幕') return { title: '选择查看区域', action: { type: 'look' } }
 }
 
+function DownloadProgress({p}:{p:Progress}) {
+  const rate=p.bps
+  const seconds=p.etaSeconds
+  const active=p.stage==='downloading'
+  const known=p.total>0
+  const label=p.stage==='connecting'&&p.attempt>1 ? '正在重连' : stage[p.stage]
+  return <section className="voice-download">
+    <div className="voice-download-row"><strong>{label} · {resource[p.part]}</strong>
+      {known&&<strong>{p.percent}%</strong>}
+    </div>
+    <progress aria-label="语音包安装进度" max={100} value={known?p.percent:undefined}/>
+    <div className="voice-download-row">
+      <span>{(p.bytes/1e6).toFixed(1)}{known?' / '+(p.total/1e6).toFixed(1):''} MB</span>
+      {active&&rate!==undefined&&<strong>{rate>=1e6?(rate/1e6).toFixed(1)+' MB/s':Math.round(rate/1e3)+' KB/s'}</strong>}
+    </div>
+    {active&&!!seconds&&<p>下载预计还需 {seconds<60?seconds+' 秒':Math.ceil(seconds/60)+' 分钟'}</p>}
+    {p.attempt>1&&<p>第 {p.attempt} 次尝试，最多 3 次。{p.retryCode && '上次中断 ['+p.retryCode+']'}</p>}
+    <p>可以关闭窗口。取消后保留已经校验的完整下载。</p>
+  </section>
+}
 export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }: Props & { close: () => void }) {
   const { status: s, busy, error, send } = useVoice(scope, true)
   const [wake, changeWake] = useState<Wake>('campfire')
@@ -129,6 +166,7 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
     return () => window.clearTimeout(timer)
   }, [text, s?.id, s?.draft, s?.phase, invalid, busy, !!onIntent])
   const fixed = busy || s?.enabled || s?.phase === 'installing'
+  const progress = s?.phase==='installing'?s.progress:undefined
   const label = wake === 'pine' ? '你好小松' : '篝火'
   async function finish(kind: 'discard' | 'chat' | 'action') {
     if (!s?.id || busy || (kind !== 'discard' && invalid)) return
@@ -137,15 +175,24 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
     if (kind === 'chat') { onDraft(text.trim()); close() }
     if (kind === 'action' && plan && onIntent) { onIntent(plan.action); close() }
   }
+  const installError=s?.phase==='error' && !s.installed && s.hint.includes('[V-')
   return <Dialog title="语音输入" icon={<Mic/>} close={close}>
     <div className="voice-panel">
       <section className={'voice-phase ' + (s?.phase ?? '')} role="status">
         <AudioLines/>
-        <div><strong>{s ? labels[s.phase] : '正在连接语音后台'}</strong>
-          <p>{s?.phase === 'ready' ? '已暂停收音，请核对文字。' : s?.hint}</p></div>
+        <div><strong>{installError ? '语音包不可用' : s ? labels[s.phase] : '正在连接语音后台'}</strong>
+          <p>{s?.phase === 'ready' ? '已暂停收音，请核对文字。' : s?.hint}</p>
+          {installError && <p>重试会复用已校验的完整下载。</p>}
+        </div>
       </section>
       {error && <p className="warning" role="alert">{error}</p>}
-      {s?.id && s.draft ? <>
+      {progress ? <>
+        <DownloadProgress p={progress}/>
+        <div className="buttons voice-controls">
+          <button disabled={busy||progress.stage==='cancelling'||progress.stage==='installing'}
+            onClick={()=>void send({type:'cancel_install'})}>取消安装</button>
+        </div>
+      </>:s?.id && s.draft ? <>
         <label className="voice-review">刚才听到
           <textarea value={text} rows={3} maxLength={300} onChange={e => {
             edited.current = true
@@ -164,7 +211,7 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
             <Check/>填入提问
           </button>
         </div>
-      </> : <>
+      </> : installError ? null : <>
         <div className="voice-options">
           <span>唤醒词</span>
           <div className="buttons">
@@ -189,26 +236,26 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
           <p>外放或邻座可能误唤醒，同屋建议选不同唤醒词。可随时从托盘关闭语音输入。</p>
         </details>
       </>}
-      {s && !s.enabled && (!s.installed || s.phase === 'error') && <div className="voice-pack">
+      {!progress && s && !s.enabled && (!s.installed || s.phase === 'error') && <div className="voice-pack">
         <strong>离线语音包 · 约 181 MB</strong>
           <p>从 GitHub 下载 k2-fsa 的 SenseVoiceSmall 量化模型与 sherpa-onnx，自动校验。预留 550 MB，安装完成后不会自动开麦。</p>
         <details>
           <summary>离线安装</summary>
-            <p>把已校验的语音包放在 %LOCALAPPDATA%\Campfire\v1\voice-pack，重开篝火后手动开启。移除时先彻底退出篝火，再删除该语音包目录。</p>
+            <p>把已校验的完整语音包放在 %LOCALAPPDATA%\Campfire\v1\voice-pack。识别后可手动开启。移除前请彻底退出篝火。</p>
             <p>模型来自 FunAudioLLM / FunASR 和阿里通义语音实验室。来源、许可和版本见包内 VOICE.md。</p>
         </details>
       </div>}
-      {muted && <p className="warning">请先解除篝火静音。</p>}
-      <div className="buttons voice-controls">
+      {!progress && muted && <p className="warning">请先解除篝火静音。</p>}
+      {!progress && <div className="buttons voice-controls">
         {s && !s.enabled && (!s.installed || s.phase === 'error') &&
           <button className={s.installed ? '' : 'primary'} disabled={busy || s.phase === 'installing'} onClick={() => void send({ type:'install' })}>
-            <Download/>{s.phase === 'installing' ? '安装中…' : s.installed ? '重新安装' : '下载并校验 · 181 MB'}
+            <Download/>{s.phase === 'installing' ? '安装中…' : s.installed ? '重新安装' : s.phase === 'error' ? '重试安装' : '下载并校验 · 181 MB'}
           </button>}
         {s?.enabled
           ? <button disabled={busy} onClick={() => void send({ type:'stop' })}><MicOff/>停止收音</button>
           : s?.installed && <button className="primary" disabled={busy || muted || s.phase === 'installing'}
             onClick={() => void send({ type:'start', wake, commands })}><Mic/>开启语音输入</button>}
-      </div>
+      </div>}
     </div>
   </Dialog>
 }

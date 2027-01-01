@@ -6,6 +6,7 @@ use super::{
 };
 use campfire_protocol::voice_input::{Control, LocalAction, Phase, Status, Wake};
 use std::{
+    sync::Arc,
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
     time::{Duration, Instant},
@@ -19,6 +20,17 @@ const CHANGED: &str = "当前会话已变，请重新打开语音面板。";
 const READY: &str = "请打开篝火核对口述草稿，收音已暂停。";
 const MAX_DRAFT: Duration = Duration::from_secs(120);
 
+struct Download {
+    task: Arc<pack::Task>,
+    done: Receiver<Result<(), &'static str>>,
+    prior: Option<pack::Stamp>,
+}
+struct Recovery {
+    seen: Option<pack::Stamp>,
+    checked: Option<Receiver<Result<(), &'static str>>>,
+    invalid: bool,
+}
+
 pub struct Controller {
     allowed: bool,
     scope: String,
@@ -27,7 +39,8 @@ pub struct Controller {
     phase: Phase,
     hint: &'static str,
     notice: Option<(Instant, &'static str)>,
-    installing: Option<Receiver<Result<(), &'static str>>>,
+    installing: Option<Download>,
+    recovery: Option<Recovery>,
     worker: Option<Worker>,
     device: Option<mic::Device>,
     badge: Option<Badge>,
@@ -46,6 +59,7 @@ impl Controller {
             hint: CLOSED,
             notice: None,
             installing: None,
+            recovery: None,
             worker: None,
             device: None,
             badge: None,
@@ -64,6 +78,7 @@ impl Controller {
         }
     }
     fn off(&mut self, h: &'static str) {
+        self.recovery = None;
         self.invalidate();
         self.worker = None;
         self.pending = None;
@@ -79,8 +94,13 @@ impl Controller {
     fn status(&self, review: bool) -> Status {
         let data = self.pending.as_ref().filter(|_| review).map(|(_, t)| t);
         Status {
+            progress: self.installing.as_ref().map(|job| job.task.snapshot()),
             enabled: self.worker.is_some(),
-            installed: pack::available().is_some(),
+            installed: !self
+                .recovery
+                .as_ref()
+                .is_some_and(|r| r.checked.is_some() || r.invalid)
+                && pack::available().is_some(),
             phase: self.phase,
             hint: self.hint.to_owned(),
             wake: self.wake,
@@ -106,6 +126,71 @@ impl Controller {
             self.off(CLOSED)
         }
     }
+    fn begin(
+        &mut self,
+        install: impl FnOnce(&pack::Task) -> Result<(), &'static str> + Send + 'static,
+    ) {
+        let prior = pack::available().and_then(|p| pack::Stamp::at(&p));
+        let (tx, done) = mpsc::channel();
+        let task = Arc::new(pack::Task::new());
+        let worker = Arc::clone(&task);
+        self.recovery = None;
+        if thread::Builder::new()
+            .name("campfire-voice-pack".into())
+            .spawn(move || {
+                let _ = tx.send(install(&worker));
+            })
+            .is_err()
+        {
+            self.fail("无法启动语音包下载。 [V-START]");
+        } else {
+            self.installing = Some(Download { task, done, prior });
+            self.phase(
+                Phase::Installing,
+                "正在安装离线语音包，完成后不会自动开麦。",
+            );
+        }
+    }
+    // Only look for a replacement after an installation error. Do not poll
+    // or load a model in the idle loop. Verify each changed set once.
+    fn check_recovery(&mut self) {
+        let Some(recovery) = self.recovery.as_mut() else {
+            return;
+        };
+        let path = pack::available();
+        let stamp = path.as_deref().and_then(pack::Stamp::at);
+        if let Some(rx) = &recovery.checked {
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Ok(Ok(())) if stamp == recovery.seen && stamp.is_some() => {
+                    self.off("已校验离线语音包，可以手动开启语音。");
+                    return;
+                }
+                Ok(Err(msg)) if stamp == recovery.seen => {
+                    self.hint = msg;
+                    recovery.invalid = true;
+                    recovery.checked = None;
+                }
+                _ => recovery.checked = None,
+            }
+        }
+        if stamp == recovery.seen {
+            return;
+        }
+        recovery.seen = stamp;
+        if let Some(path) = path {
+            let (tx, rx) = mpsc::channel();
+            if thread::Builder::new()
+                .name("campfire-voice-verify".into())
+                .spawn(move || {
+                    let _ = tx.send(pack::verify(&path));
+                })
+                .is_ok()
+            {
+                recovery.checked = Some(rx)
+            }
+        }
+    }
     pub fn request(&mut self, scope: &str, control: Control) -> Status {
         if matches!(control, Control::Stop) {
             self.stop();
@@ -117,8 +202,16 @@ impl Controller {
         self.expire();
         let mut review = false;
         match control {
-            Control::Status | Control::Stop => (),
-            Control::Review => review = true,
+            Control::Status | Control::Review => {
+                self.check_recovery();
+                review = matches!(control, Control::Review);
+            }
+            Control::Stop => (),
+            Control::CancelInstall => {
+                if let Some(job) = &self.installing {
+                    job.task.cancel()
+                }
+            }
             Control::Revise { id, text } => {
                 if id != self.serial || self.pending.is_none() {
                     return self.error("草稿已过期，请重新唤醒。");
@@ -172,19 +265,7 @@ impl Controller {
                 if self.installing.is_some() || self.worker.is_some() {
                     return self.status(false);
                 }
-                let (tx, rx) = mpsc::channel();
-                if thread::Builder::new()
-                    .name("campfire-voice-pack".into())
-                    .spawn(move || {
-                        let _ = tx.send(pack::install());
-                    })
-                    .is_err()
-                {
-                    self.fail("无法启动语音包下载。");
-                } else {
-                    self.installing = Some(rx);
-                    self.phase(Phase::Installing, "正在下载并校验语音包，请保持篝火运行。");
-                }
+                self.begin(pack::install);
             }
         }
         self.status(review)
@@ -248,23 +329,31 @@ impl Controller {
         muted: bool,
         mut route: impl FnMut(LocalAction) -> bool,
     ) {
-        if let Some(job) = &self.installing {
-            let result = match job.try_recv() {
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => Err("语音包安装中断，请重试。"),
-                Ok(r) => r,
-            };
-            self.installing = None;
-            match result {
-                Ok(()) => self.off("校验完成，可以手动开启语音。"),
-                Err(e) => self.fail(e),
-            }
-        }
         if self.scope != scope {
             if self.worker.is_some() {
                 self.off("会话已更换，请重新开启语音。")
             }
             self.scope = scope.to_owned();
+        }
+        if let Some(job) = &self.installing {
+            let result = match job.done.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => Err("语音包安装中断，请重试。"),
+                Ok(r) => r,
+            };
+            let prior = self.installing.take().unwrap().prior;
+            match result {
+                Ok(()) => self.off("安装完成 · 100%，可以手动开启语音。"),
+                Err(pack::CANCELLED) => self.off(pack::CANCELLED),
+                Err(e) => {
+                    self.fail(e);
+                    self.recovery = Some(Recovery {
+                        seen: prior,
+                        checked: None,
+                        invalid: false,
+                    });
+                }
+            }
         }
         if self.worker.is_none() {
             return;
