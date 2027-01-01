@@ -34,6 +34,7 @@ type Progress = {
 }
 type Status = {
   progress?: Progress
+  installFailed?: boolean
   phase: Phase
   hint: string
   id: number
@@ -52,6 +53,13 @@ type Control =
 const labels: Record<Phase, string> = {
   off:'未开启', installing:'安装中', loading:'模型加载中', paused:'已暂停', waiting:'待唤醒',
   listening:'正在收音', decoding:'正在听写', ready:'口述待核对', error:'语音不可用',
+}
+function statusLabel(s: Status) {
+  if (s.phase === 'error') {
+    if (s.installFailed) return s.installed ? '重新安装未完成' : '安装未完成'
+    if (s.hint.includes('[V-HASH]')) return '语音包校验未通过'
+  }
+  return labels[s.phase]
 }
 function useVoice(scope: string, review: boolean) {
   const [status, set] = useState<Status>()
@@ -89,7 +97,7 @@ function useVoice(scope: string, review: boolean) {
 export function VoiceInput(props: Props) {
   const [open, show] = useState(false)
   const { status: s } = useVoice(props.scope, false)
-  const label = s ? labels[s.phase] : '未开启'
+  const label = s ? statusLabel(s) : '未开启'
   return <>
     <IconButton className={'voice-launch ' + (s?.phase ?? '')} label="语音输入"
       tip={'语音输入 · ' + label} aria-haspopup="dialog" onClick={() => show(true)}>
@@ -175,14 +183,16 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
     if (kind === 'chat') { onDraft(text.trim()); close() }
     if (kind === 'action' && plan && onIntent) { onIntent(plan.action); close() }
   }
-  const installError=s?.phase==='error' && !s.installed && s.hint.includes('[V-')
+  const installError = s?.phase === 'error' && s.installFailed
   return <Dialog title="语音输入" icon={<Mic/>} close={close}>
     <div className="voice-panel">
       <section className={'voice-phase ' + (s?.phase ?? '')} role="status">
         <AudioLines/>
-        <div><strong>{installError ? '语音包不可用' : s ? labels[s.phase] : '正在连接语音后台'}</strong>
+        <div><strong>{s ? statusLabel(s) : '正在连接语音后台'}</strong>
           <p>{s?.phase === 'ready' ? '已暂停收音，请核对文字。' : s?.hint}</p>
-          {installError && <p>重试会复用已校验的完整下载。</p>}
+          {installError && <p>{s.installed
+            ? '可尝试使用原有语音包，开启前会先校验。'
+            : '重试会复用已校验的完整下载。'}</p>}
         </div>
       </section>
       {error && <p className="warning" role="alert">{error}</p>}
@@ -211,7 +221,7 @@ export function VoicePanel({ scope, close, onDraft, onIntent, draftBusy, muted }
             <Check/>填入提问
           </button>
         </div>
-      </> : installError ? null : <>
+      </> : installError && !s.installed ? null : <>
         <div className="voice-options">
           <span>唤醒词</span>
           <div className="buttons">

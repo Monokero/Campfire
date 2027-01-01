@@ -18,6 +18,7 @@ const DISPLAY: &str = "无法显示收音提示，语音输入已关闭。";
 const PAUSED: &str = "等待游戏回到前台，当前未收音。";
 const CHANGED: &str = "当前会话已变，请重新打开语音面板。";
 const READY: &str = "请打开篝火核对口述草稿，收音已暂停。";
+const INSTALL_START_FAILED: &str = "无法启动语音包下载。 [V-START]";
 const MAX_DRAFT: Duration = Duration::from_secs(120);
 
 struct Download {
@@ -95,6 +96,10 @@ impl Controller {
         let data = self.pending.as_ref().filter(|_| review).map(|(_, t)| t);
         Status {
             progress: self.installing.as_ref().map(|job| job.task.snapshot()),
+            // The same integrity check also runs on microphone startup.
+            install_failed: self.phase == Phase::Error
+                && (self.recovery.as_ref().is_some_and(|r| !r.invalid)
+                    || self.hint == INSTALL_START_FAILED),
             enabled: self.worker.is_some(),
             installed: !self
                 .recovery
@@ -117,6 +122,7 @@ impl Controller {
     fn error(&self, why: &str) -> Status {
         Status {
             hint: why.into(),
+            install_failed: false,
             phase: Phase::Error,
             ..self.status(false)
         }
@@ -142,7 +148,7 @@ impl Controller {
             })
             .is_err()
         {
-            self.fail("无法启动语音包下载。 [V-START]");
+            self.fail(INSTALL_START_FAILED);
         } else {
             self.installing = Some(Download { task, done, prior });
             self.phase(

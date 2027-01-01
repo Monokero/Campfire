@@ -129,6 +129,8 @@ pub struct InstallProgress {
 pub struct Status {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<InstallProgress>,
+    #[serde(default)]
+    pub install_failed: bool,
     pub enabled: bool,
     pub installed: bool,
     pub commands: bool,
