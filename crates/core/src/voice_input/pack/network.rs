@@ -1,4 +1,4 @@
-use super::{Asset, Task, helper, progress::Meter, proxy::Route};
+use super::{Asset, Task, helper, progress::Meter};
 use crate::builds::IsolatedHelper;
 use std::{
     fs,
@@ -100,7 +100,7 @@ pub(super) fn get(asset: &Asset, prefix: &Path, task: &Task, attempt: u8) -> Res
     let offset = super::prefix_size(prefix, asset)?;
     let response = prefix.with_extension("response");
     let file = response.as_path();
-    let route = Route::current()?;
+    let route = task.route()?;
     let mut url = allowed(&asset.url())?;
     for _ in 0..=4 {
         task.check()?;

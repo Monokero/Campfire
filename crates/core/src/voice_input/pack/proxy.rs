@@ -1,17 +1,115 @@
 //! Only called on a user-requested network transfer. Never run a PAC script,
 //! provide credentials, print the route, or retry around a failed proxy.
-use super::Result;
-use std::{env, process::Command};
+use super::{Result, Task};
+use std::{
+    env,
+    process::Command,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
 use url::Url;
 use windows_sys::Win32::{
-    Foundation::GlobalFree,
+    Foundation::{GetLastError, GlobalFree},
     Networking::WinHttp::{
-        WINHTTP_CURRENT_USER_IE_PROXY_CONFIG, WinHttpGetIEProxyConfigForCurrentUser,
+        ERROR_WINHTTP_AUTODETECTION_FAILED, WINHTTP_AUTO_DETECT_TYPE_DHCP,
+        WINHTTP_AUTO_DETECT_TYPE_DNS_A, WINHTTP_CURRENT_USER_IE_PROXY_CONFIG,
+        WinHttpDetectAutoProxyConfigUrl, WinHttpGetIEProxyConfigForCurrentUser,
     },
 };
 
 const ROUTE: &str = "无法安全使用当前代理。请检查 HTTPS 静态代理或使用离线包。 [V-PROXY]";
 const AUTO: &str = "当前只支持静态代理，未执行自动配置。请使用离线包。 [V-AUTO]";
+const DISCOVERY: &str = "暂时无法确认 Windows 自动代理设置。请稍后重试或使用离线包。 [V-WPAD]";
+
+fn discovery_result(code: u32) -> Result<bool> {
+    if code == ERROR_WINHTTP_AUTODETECTION_FAILED {
+        Ok(false)
+    } else {
+        Err(DISCOVERY)
+    }
+}
+
+fn discover() -> Result<bool> {
+    let mut address = std::ptr::null_mut();
+    // SAFETY: WinHTTP writes a GlobalAlloc string on success. Discovery
+    // uses DHCP/DNS only. No requested URL, cookies or credentials are
+    // supplied. This API neither fetches nor evaluates a PAC script.
+    unsafe {
+        if WinHttpDetectAutoProxyConfigUrl(
+            WINHTTP_AUTO_DETECT_TYPE_DHCP | WINHTTP_AUTO_DETECT_TYPE_DNS_A,
+            &mut address,
+        ) == 0
+        {
+            return discovery_result(GetLastError());
+        }
+        if address.is_null() {
+            return Err(DISCOVERY);
+        }
+        GlobalFree(address.cast());
+    }
+    Ok(true)
+}
+
+// The system discovery call itself is synchronous. Let a single bounded
+// worker finish independently if the installation is cancelled. Never fall
+// back to DIRECT when a resolver is slow, already busy or unavailable.
+struct ResolverGuard;
+static RUNNING: AtomicBool = AtomicBool::new(false);
+impl Drop for ResolverGuard {
+    fn drop(&mut self) {
+        RUNNING.store(false, Ordering::Release)
+    }
+}
+
+pub(super) fn resolve(task: &Task) -> Result<Route> {
+    resolve_with(task, Duration::from_secs(20), Route::current)
+}
+
+fn resolve_with(
+    task: &Task,
+    limit: Duration,
+    lookup: impl FnOnce() -> Result<Route> + Send + 'static,
+) -> Result<Route> {
+    task.check()?;
+    if RUNNING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Err(DISCOVERY);
+    }
+    let guard = ResolverGuard;
+    let (tx, rx) = mpsc::channel();
+    thread::Builder::new()
+        .name("campfire-voice-route".into())
+        .spawn(move || {
+            let result = lookup();
+            drop(guard);
+            let _ = tx.send(result);
+        })
+        .map_err(|_| DISCOVERY)?;
+    let start = Instant::now();
+    loop {
+        task.check()?;
+        let wait = limit
+            .saturating_sub(start.elapsed())
+            .min(Duration::from_millis(100));
+        if wait.is_zero() {
+            return Err(DISCOVERY);
+        }
+        match rx.recv_timeout(wait) {
+            Ok(result) => {
+                task.check()?;
+                return result;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(DISCOVERY),
+        }
+    }
+}
 
 struct Settings(WINHTTP_CURRENT_USER_IE_PROXY_CONFIG);
 impl Drop for Settings {
@@ -66,9 +164,6 @@ impl Route {
             return Err(ROUTE);
         }
         let cfg = &settings.0;
-        if !cfg.lpszAutoConfigUrl.is_null() {
-            return Err(AUTO);
-        }
         // SAFETY: WinHTTP documents both strings as NUL terminated and valid
         // until GlobalFree. The borrowed pointers never escape this function.
         let read = |p: *mut u16| -> Result<String> {
@@ -77,11 +172,27 @@ impl Route {
             }
             unsafe { windows::core::PCWSTR(p).to_string() }.map_err(|_| ROUTE)
         };
-        let raw = read(cfg.lpszProxy)?;
-        if raw.is_empty() && cfg.fAutoDetect != 0 {
+        Self::choose_windows(
+            cfg.fAutoDetect != 0,
+            &read(cfg.lpszAutoConfigUrl)?,
+            &read(cfg.lpszProxy)?,
+            &read(cfg.lpszProxyBypass)?,
+            discover,
+        )
+    }
+    fn choose_windows(
+        auto_detect: bool,
+        auto_url: &str,
+        raw: &str,
+        bypass: &str,
+        probe: impl FnOnce() -> Result<bool>,
+    ) -> Result<Self> {
+        // "Automatically detect settings" is separate from the explicit
+        // script URL. Only an unconfigured connection needs WPAD discovery.
+        if !auto_url.trim().is_empty() || (raw.trim().is_empty() && auto_detect && probe()?) {
             return Err(AUTO);
         }
-        Self::static_route(&raw, &read(cfg.lpszProxyBypass)?)
+        Self::static_route(raw, bypass)
     }
     fn static_route(raw: &str, bypass: &str) -> Result<Self> {
         let mut route = Self {
@@ -191,6 +302,80 @@ fn wildcard(pattern: &[u8], host: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_detection_checkbox_does_not_imply_a_proxy_or_script() {
+        let home = Route::choose_windows(true, "", "", "", || discovery_result(12180)).unwrap();
+        assert!(home.proxy.is_none());
+        assert!(
+            Route::choose_windows(false, "", "", "", || panic!("no discovery"))
+                .unwrap()
+                .proxy
+                .is_none()
+        );
+        let named = Route::choose_windows(true, "", "https=localhost:8080", "github.com", || {
+            panic!("static route")
+        })
+        .unwrap();
+        assert!(named.bypassed("github.com"));
+        assert!(named.proxy.is_some());
+        for auto in [false, true] {
+            let pac = Route::choose_windows(
+                auto,
+                "https://example.invalid/script.pac",
+                "localhost:8080",
+                "",
+                || panic!("no script"),
+            );
+            assert_eq!(pac.err(), Some(AUTO));
+        }
+        assert_eq!(
+            Route::choose_windows(true, "", "", "", || Ok(true)).err(),
+            Some(AUTO)
+        );
+        for error in [0, 5, 12002, 12004, 12167, 12178] {
+            assert_eq!(
+                Route::choose_windows(true, "", "", "", || discovery_result(error)).err(),
+                Some(DISCOVERY)
+            );
+        }
+    }
+    #[test]
+    fn cancellation_and_bounded_discovery_do_not_start_more_resolvers() {
+        use std::sync::Arc;
+        let task = Arc::new(Task::new());
+        let cancelled = Arc::clone(&task);
+        let (tx, rx) = mpsc::channel::<()>();
+        let result = resolve_with(&task, Duration::from_secs(2), move || {
+            cancelled.cancel();
+            let _ = rx.recv_timeout(Duration::from_secs(3));
+            Err(AUTO)
+        });
+        assert_eq!(result.err(), Some(super::super::CANCELLED));
+        let other = Task::new();
+        let limit = Duration::from_millis(100);
+        assert_eq!(
+            resolve_with(&other, limit, || panic!("second discovery")).err(),
+            Some(DISCOVERY)
+        );
+        tx.send(()).unwrap();
+        for _ in 0..200 {
+            if !RUNNING.load(Ordering::Acquire) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!RUNNING.load(Ordering::Acquire));
+        let (tx, rx) = mpsc::channel::<()>();
+        assert_eq!(
+            resolve_with(&other, limit, move || {
+                let _ = rx.recv_timeout(Duration::from_secs(3));
+                Err(AUTO)
+            })
+            .err(),
+            Some(DISCOVERY)
+        );
+        tx.send(()).unwrap();
+    }
     #[test]
     #[ignore = "explicit metadata-only comparison of local proxy settings"]
     fn compare_desktop_route() {

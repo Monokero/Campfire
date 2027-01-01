@@ -6,7 +6,7 @@ use campfire_protocol::voice_input::{
 use std::{
     collections::VecDeque,
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicU8, Ordering},
     },
     time::{Duration, Instant},
@@ -17,6 +17,7 @@ const CANCELLING: u8 = 1;
 const COMMITTING: u8 = 2;
 pub struct Task {
     start: Instant,
+    route: OnceLock<Result<super::proxy::Route>>,
     phase: AtomicU8,
     latest: Mutex<Progress>,
 }
@@ -24,6 +25,7 @@ impl Task {
     pub fn new() -> Self {
         Self {
             start: Instant::now(),
+            route: OnceLock::new(),
             phase: AtomicU8::new(ACTIVE),
             latest: Mutex::new(Progress {
                 stage: Stage::Connecting,
@@ -37,6 +39,12 @@ impl Task {
                 eta_seconds: None,
             }),
         }
+    }
+    pub(super) fn route(&self) -> Result<&super::proxy::Route> {
+        self.route
+            .get_or_init(|| super::proxy::resolve(self))
+            .as_ref()
+            .map_err(|e| *e)
     }
     pub fn cancel(&self) {
         let _ =
@@ -164,6 +172,15 @@ impl Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn routing_is_lazy_and_failure_never_falls_back_to_direct() {
+        let task = Task::new();
+        assert!(task.route.get().is_none());
+        assert!(task.route.set(Err("unresolved")).is_ok());
+        for _ in 0..3 {
+            assert_eq!(task.route().err(), Some("unresolved"));
+        }
+    }
     #[test]
     fn speed_resets_and_eta_requires_stable_samples() {
         let mut meter = Meter::default();
