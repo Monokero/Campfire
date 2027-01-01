@@ -9,13 +9,27 @@ const A: &str = "1:2:3";
 fn only_an_install_failure_can_be_cleared_by_a_new_offline_pack() {
     let mut c = Controller::new(true);
     c.tick(A, false, false, |_| unreachable!());
-    for msg in ["设备不可用", "加载本地模型失败"] {
+    for msg in [
+        "设备不可用",
+        "加载本地模型失败",
+        "语音包校验未通过，请重新安装。 [V-HASH]",
+    ] {
         c.fail(msg);
         let status = c.request(A, Control::Review);
         assert_eq!(status.phase, Phase::Error);
         assert_eq!(status.hint, msg);
+        assert!(!status.install_failed);
         assert!(c.recovery.is_none() && c.installing.is_none() && c.device.is_none());
     }
+    c.recovery = Some(Recovery {
+        seen: None,
+        checked: None,
+        invalid: false,
+    });
+    assert!(c.status(false).install_failed);
+    assert!(!c.error(CHANGED).install_failed);
+    c.off(CLOSED);
+    assert!(!c.status(false).install_failed);
 }
 
 #[test]
@@ -159,10 +173,12 @@ fn voice_download_lab() {
         _ => None,
     } {
         assert_eq!(end.phase, Phase::Error);
+        assert!(end.install_failed);
         assert!(end.hint.contains(code));
         assert_eq!(end.installed, case == "preserve");
     } else {
         assert_eq!(end.phase, Phase::Off, "{}", end.hint);
+        assert!(!end.install_failed);
         assert!(end.installed);
     }
     if end.installed {
