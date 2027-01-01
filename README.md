@@ -10,7 +10,7 @@ Windows x64 桌面预览版 0.5.0-preview.15。第一款游戏适配器是《流
 
 **把攻略贴在旁边**　选中一段回答，点旁边的图钉。也能从「设置与工具 → 图文贴屏」粘贴文字或图片、调整位置和大小。默认贴在游戏右侧，鼠标可穿透，15 分钟后移除。原有地图清单仍可以点击。切换对话、档案或新开一局会清掉贴条。
 
-**用语音操作**　点输入框右下角的麦克风。首次需单独安装[离线语音包](crates/core/src/voice_input/VOICE.md)，选唤醒词，再点「开启语音输入」。默认只留可编辑草稿。另勾选「允许直接贴屏和查看装备」后，连着说下面的短句就能直接用。
+**用语音操作**　点输入框右下角的麦克风。已有可用的[离线语音包](crates/core/src/voice_input/VOICE.md)可直接选唤醒词，再点「开启语音输入」。首次安装点「下载并校验 · 181 MB」，装完也要手动开启。默认只留可编辑草稿。另勾选「允许直接贴屏和查看装备」后，连着说下面的短句就能直接用。
 
 | 说法 | 本机动作 |
 |---|---|
@@ -21,6 +21,8 @@ Windows x64 桌面预览版 0.5.0-preview.15。第一款游戏适配器是《流
 | 篝火，把刚才那个收起来 | 隐藏最近展开的贴条 |
 
 请在游戏前台使用。切出游戏暂停收音，关工作台后仍可由托盘关闭语音。语音不会自动读取剪贴板、发送问题、截图或改进度。口述便签需确认。邻座交谈或音响外放可能误唤醒，同屋可选不同唤醒词。材料在本机最多暂存 120 秒，切档或换对话即清除。明确贴出或放进草稿的内容单独管理。点发送后，草稿按所选模型设置处理。
+
+**下载中断怎么办**　同次安装会自动重试，服务器支持时从断点继续。点「取消安装」或最终失败后，下次会复用已下载完整且通过校验的压缩包，未下完的那一份会重下。面板显示当前阶段、进度和可用的速度估算。已离线补齐的文件通过复核后，直接点「开启语音输入」即可。[离线安装与网络排查](crates/core/src/voice_input/VOICE.md)
 
 离线语音包用于识别玩家口述。提醒朗读沿用 Windows 系统语音，没有新增合成语音对话。这轮测试使用合成材料和隔离环境，未验证真实游戏前台及同屋双人外放。
 
@@ -217,6 +219,7 @@ node --test scripts/perception-rules.test.mjs
 node scripts/perception-workbench.cjs target/release
 node scripts/local-tools-smoke.cjs target/release
 node scripts/voice-smoke.cjs target/release
+node scripts/voice-download-smoke.cjs target/release
 node scripts/voice-revise.cjs
 $env:CAMPFIRE_PIN_EVIDENCE = [IO.Path]::GetFullPath('.tools/pin-evidence')
 cargo test --release --offline --locked -p campfire-core pins::
@@ -225,6 +228,8 @@ cargo test --release --offline --locked -p campfire-core listen_synthetic -- --i
 cargo test --release --offline --locked -p campfire-core offline_voice_to_native_window -- --ignored --nocapture
 node scripts/pins-smoke.cjs target/release $env:CAMPFIRE_PIN_EVIDENCE
 ```
+
+**语音包升级。** 用 `node scripts/voice-upgrade-smoke.cjs <旧预览目录> <新预览目录>` 检查旧后台存活时拒绝覆盖、退出后升级、拒绝降级及默认关闭语音。目录为各自包含 `campfire.exe` 的解压目录。加 `--with-pack` 会复制 `.tools/voice/voice-pack` 内的五个运行文件和许可说明，核对升级前后六个文件的内容和修改时间。若测试目录缺少 `VOICE.md` 会用仓库版本。另见[离线复现下载中断和取消](docs/design.md#语音包下载复验)。
 
 `node scripts/model-settings-smoke.cjs target/release` 在隔离目录验证自动启用、密钥切换及最近七天的用量界面。`node scripts/model-usage-smoke.cjs target/release` 使用本机模拟服务验证计数、重启恢复和问答隔离。两项测试都不需要真实密钥。
 

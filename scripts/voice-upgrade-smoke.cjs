@@ -96,7 +96,10 @@ async function withDaemon(check) {
 }
 async function run() {
   fs.mkdirSync(pack, { recursive: true })
-  fs.copyFileSync(path.resolve(__dirname, '../crates/core/src/voice_input/VOICE.md'), path.join(pack, 'VOICE.md'))
+  const oldNotice = path.join(scratch, 'voice', 'voice-pack', 'VOICE.md')
+  const notice = withPack && fs.existsSync(oldNotice)
+    ? oldNotice : path.resolve(__dirname, '../crates/core/src/voice_input/VOICE.md')
+  fs.copyFileSync(notice, path.join(pack, 'VOICE.md'))
   if (withPack) for (const name of inputs) {
     fs.copyFileSync(path.join(scratch, 'voice', 'voice-pack', name), path.join(pack, name))
   }

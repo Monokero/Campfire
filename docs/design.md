@@ -192,3 +192,23 @@
 **首轮体验目标。** 日志行写入到状态更新的第 95 百分位延迟低于 1 秒，不含客户端写日志前的等待；按停后 300 毫秒内停止播放。每次会话允许玩家标记「刚好、太早、太晚、多余、漏了」。先看打断战斗、说错事实、复读和漏掉约定四类失败，再调 8 秒等待与 5 分钟冷却。连续两次标记同类提醒多余时，询问是否改为只显示，由玩家决定。
 
 **验证范围。** 上述时间、阈值和体验指标属于设计初值及验收目标。试用版功能边界以仓库 README 为准。早期用国服实际日志验证区域配对和新增事件。当前集成回归使用模拟日志、合成声音和图片、独立本机服务与隐藏窗口，未覆盖真实游戏前台、同屋双人外放或实际付费请求。
+
+### 语音包下载复验
+
+首次安装或重新安装都由用户在语音面板发起。每个压缩包单独校验。当前任务可在响应范围匹配时从断点继续，服务器忽略分段请求时则重新接收完整文件。取消或失败后，只有完整通过 SHA-256 校验的压缩包可供下次使用，复用前再验一次。所有运行文件通过校验后再替换安装目录。安装失败后若发现本机补齐的运行文件路径、大小或修改时间有变，面板会触发后台复核，通过后清除旧错误。启用收音前仍会再验文件。
+
+在 Windows 上完成构建后，将[来源与许可](../crates/core/src/voice_input/VOICE.md)列出的两份原名 `.tar.bz2` 归档放入 `.tools/voice`。以下命令用本机归档模拟传输，运行实际校验、解压和安装流程，不联网或启用麦克风。测试目录必须是 `.tools` 下尚不存在的 `voice-qa-*` 子目录。请用独立的 PowerShell 窗口在仓库根目录运行，结束后关闭该窗口。
+
+```powershell
+$env:CAMPFIRE_QA_VOICE_SOURCE = (Resolve-Path '.tools/voice').Path
+foreach ($case in 'resume', 'cancel', 'recovery', 'slow') {
+  $env:CAMPFIRE_QA_VOICE_CASE = $case
+  $env:CAMPFIRE_DATA_DIR = Join-Path $PWD ('.tools/voice-qa-' + $case + '-' + [guid]::NewGuid())
+  cargo test --release --locked --offline -p campfire-core voice_download_lab -- --ignored --nocapture --test-threads=1
+  if ($LASTEXITCODE) { throw $case }
+  Get-Content (Join-Path $env:CAMPFIRE_DATA_DIR 'requests.txt')
+}
+node scripts/voice-download-smoke.cjs target/release (Join-Path $env:CAMPFIRE_DATA_DIR 'progress.jsonl')
+```
+
+`resume` 模拟同次安装中断再续传。`cancel` 在模型下载时取消并再次安装，已下载完整的运行库只请求一次，模型重新请求。`recovery` 验证下载失败后仅补齐同名损坏文件仍不可用，换成正确文件才恢复。`slow` 的进度记录用于窄窗回放。测试数据仅用于本地复验，安装包不附带语音模型、归档或测试记录。
